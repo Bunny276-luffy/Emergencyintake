@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import healthRoutes from './healthRoutes';
+import authRoutes from './authRoutes';
 import publicRoutes from './publicRoutes';
 import ambulanceRoutes from './ambulanceRoutes';
 import paramedicRoutes from './paramedicRoutes';
@@ -11,6 +12,9 @@ const router = Router();
 
 // Health route group
 router.use('/health', healthRoutes);
+
+// Authentication route group
+router.use('/auth', authRoutes);
 
 // 6 Modular Application API route groups
 router.use('/public', publicRoutes);

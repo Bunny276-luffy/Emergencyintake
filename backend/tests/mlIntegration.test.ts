@@ -57,4 +57,44 @@ describe('Phase 2A: ML Integration', () => {
     // cleanup
     global.fetch = undefined as any;
   });
+
+  it('predictTriage clears timeout in finally block across success, HTTP error, and network failure', async () => {
+    const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+
+    // 1. Success case
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        severity_class: 'LOW',
+        confidence: 0.9,
+        model_version: 'triage-v1',
+        synthetic_model: true,
+        safety_escalation: false,
+        top_factors: [],
+      }),
+    }) as any;
+    const resSuccess = await MLService.predictTriage(mockMLData);
+    expect(resSuccess).not.toBeNull();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    clearTimeoutSpy.mockClear();
+
+    // 2. HTTP error response case
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+    }) as any;
+    const resHttpError = await MLService.predictTriage(mockMLData);
+    expect(resHttpError).toBeNull();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    clearTimeoutSpy.mockClear();
+
+    // 3. Network rejection case
+    global.fetch = jest.fn().mockRejectedValue(new Error('ECONNREFUSED')) as any;
+    const resNetError = await MLService.predictTriage(mockMLData);
+    expect(resNetError).toBeNull();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+
+    clearTimeoutSpy.mockRestore();
+    global.fetch = undefined as any;
+  });
 });

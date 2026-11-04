@@ -13,7 +13,19 @@ export interface AppConfig {
   isProduction: boolean;
   isDevelopment: boolean;
   isTest: boolean;
+  jwtSecret: string;
 }
+
+export const getValidatedJwtSecret = (): string => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.trim() === '') {
+    if (process.env.NODE_ENV === 'test') {
+      return 'test_jwt_secret_for_automated_test_suites_only';
+    }
+    throw new Error('FATAL: JWT_SECRET environment variable is missing or empty. Server cannot start securely.');
+  }
+  return secret;
+};
 
 export const config: AppConfig = {
   port: parseInt(process.env.PORT || '5000', 10),
@@ -24,4 +36,5 @@ export const config: AppConfig = {
   isProduction: process.env.NODE_ENV === 'production',
   isDevelopment: process.env.NODE_ENV === 'development' || !process.env.NODE_ENV,
   isTest: process.env.NODE_ENV === 'test',
+  jwtSecret: getValidatedJwtSecret(),
 };

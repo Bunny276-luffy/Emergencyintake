@@ -10,7 +10,7 @@ import type {
   AmbulanceStatus,
 } from '../types';
 
-const API_BASE_URL = 'http://localhost:5000/api';
+export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:5000/api';
 
 async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T> {
   let response: Response;
@@ -47,11 +47,34 @@ async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T>
 }
 
 export const api = {
+  // Health
+  checkHealth: async (): Promise<boolean> => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/health`, { method: 'GET' });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
   // Auth
   login: (credentials: { username: string; password: string }) => 
     fetchJSON<{ token: string; user: any }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(credentials)
+    }),
+
+  register: (data: {
+    username: string;
+    password: string;
+    role: string;
+    fullName?: string;
+    email?: string;
+    phone?: string;
+  }) =>
+    fetchJSON<{ success: boolean; message: string; user: any }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
     }),
 
   // Public SOS
@@ -83,11 +106,19 @@ export const api = {
   getAmbulanceAssignment: (ambulanceId: string) =>
     fetchJSON<{ ambulance: Ambulance; incident?: EmergencyIncident }>(`/ambulance/${ambulanceId}/assignment`),
 
-  updateAmbulanceLocation: (ambulanceId: string, latitude: number, longitude: number) =>
-    fetchJSON<Ambulance>(`/ambulance/${ambulanceId}/location`, {
+  updateAmbulanceLocation: (
+    ambulanceId: string,
+    latitudeOrCoords: number | { latitude: number; longitude: number },
+    longitude?: number
+  ) => {
+    const coords = typeof latitudeOrCoords === 'object'
+      ? latitudeOrCoords
+      : { latitude: latitudeOrCoords, longitude: longitude! };
+    return fetchJSON<Ambulance>(`/ambulance/${ambulanceId}/location`, {
       method: 'PATCH',
-      body: JSON.stringify({ latitude, longitude }),
-    }),
+      body: JSON.stringify(coords),
+    });
+  },
 
   updateAmbulanceStatus: (ambulanceId: string, status: AmbulanceStatus) =>
     fetchJSON<Ambulance>(`/ambulance/${ambulanceId}/status`, {
@@ -179,11 +210,20 @@ export const api = {
       `/dispatch/ambulances/nearest?latitude=${latitude}&longitude=${longitude}&radiusMeters=${radiusMeters}`
     ),
 
-  assignAmbulance: (incidentId: string, ambulanceId: string, hospitalId?: string, notes?: string) =>
-    fetchJSON<{ success: boolean; message: string }>('/dispatch/assign', {
+  assignAmbulance: (
+    incidentIdOrPayload: string | { incidentId: string; ambulanceId: string; hospitalId?: string; notes?: string },
+    ambulanceId?: string,
+    hospitalId?: string,
+    notes?: string
+  ) => {
+    const payload = typeof incidentIdOrPayload === 'string'
+      ? { incidentId: incidentIdOrPayload, ambulanceId: ambulanceId!, hospitalId, notes }
+      : incidentIdOrPayload;
+    return fetchJSON<{ success: boolean; message: string }>('/dispatch/assign', {
       method: 'POST',
-      body: JSON.stringify({ incidentId, ambulanceId, hospitalId, notes }),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
 
   findCandidateHospitals: async (latitude: number, longitude: number, requiredBedType = 'EMERGENCY', radiusMeters = 50000) => {
     const raw = await fetchJSON<any[]>(
@@ -205,11 +245,35 @@ export const api = {
       body: JSON.stringify({ incidentId, hospitalId, bedType }),
     }),
 
-  executeReroute: (incidentId: string, ambulanceId: string, newHospitalId: string, reason: string) =>
-    fetchJSON<{ success: boolean; message: string }>('/dispatch/reroute', {
+  executeReroute: (
+    incidentIdOrPayload: string | { incidentId: string; ambulanceId: string; newHospitalId: string; reason: string },
+    ambulanceId?: string,
+    newHospitalId?: string,
+    reason?: string
+  ) => {
+    const payload = typeof incidentIdOrPayload === 'string'
+      ? { incidentId: incidentIdOrPayload, ambulanceId: ambulanceId!, newHospitalId: newHospitalId!, reason: reason! }
+      : incidentIdOrPayload;
+    return fetchJSON<{ success: boolean; message: string }>('/dispatch/reroute', {
       method: 'POST',
-      body: JSON.stringify({ incidentId, ambulanceId, newHospitalId, reason }),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  executeEmergencyReroute: (
+    incidentIdOrPayload: string | { incidentId: string; ambulanceId: string; newHospitalId: string; reason: string },
+    ambulanceId?: string,
+    newHospitalId?: string,
+    reason?: string
+  ) => {
+    const payload = typeof incidentIdOrPayload === 'string'
+      ? { incidentId: incidentIdOrPayload, ambulanceId: ambulanceId!, newHospitalId: newHospitalId!, reason: reason! }
+      : incidentIdOrPayload;
+    return fetchJSON<{ success: boolean; message: string }>('/dispatch/reroute', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 
   getIncidentTimeline: (incidentId: string) =>
     fetchJSON<AuditLogEntry[]>(`/dispatch/incident/${incidentId}/timeline`),
@@ -236,4 +300,36 @@ export const api = {
   getAdminFleet: () => fetchJSON<Ambulance[]>('/admin/ambulances'),
 
   getAdminHospitals: () => fetchJSON<Hospital[]>('/admin/hospitals'),
+
+  getAdminUsers: () => fetchJSON<any[]>('/admin/users'),
+
+  activateAdminUser: (
+    userId: string,
+    data: { isActive?: boolean; role?: string; ambulanceId?: string; hospitalId?: string; paramedicId?: string }
+  ) =>
+    fetchJSON<{ success: boolean; message: string; data: any }>(`/admin/users/${userId}/activate`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+  createAdminUser: (userData: {
+    username: string;
+    password: string;
+    role: string;
+    email?: string;
+    phone?: string;
+    ambulanceId?: string;
+    hospitalId?: string;
+    paramedicId?: string;
+    isActive?: boolean;
+  }) =>
+    fetchJSON<{ success: boolean; message: string; data: any }>('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+    }),
+
+  deleteAdminUser: (userId: string) =>
+    fetchJSON<{ success: boolean; message: string }>(`/admin/users/${userId}`, {
+      method: 'DELETE',
+    }),
 };

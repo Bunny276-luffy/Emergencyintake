@@ -1,6 +1,9 @@
 import request from 'supertest';
 import { app } from '../src/server/app';
 import { incidentRepository } from '../src/repositories/IncidentRepository';
+import { MLService } from '../src/services/MLService';
+import { auditService } from '../src/services/AuditService';
+import { prisma, dbService } from '../src/config/database';
 
 describe('3. Paramedic Team APIs (/api/paramedic)', () => {
   let testIncidentId: string;
@@ -65,5 +68,20 @@ describe('3. Paramedic Team APIs (/api/paramedic)', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.incidentId).toBe(testIncidentId);
     expect(res.body.data.triageLevel).toBe('IMMEDIATE_RED');
+  });
+
+  afterAll(async () => {
+    await MLService.waitForPendingPredictions();
+    await auditService.waitForPendingWrites();
+
+    if (testIncidentId && dbService.isDbConnected()) {
+      try {
+        await prisma.mLTriagePrediction.deleteMany({ where: { incidentId: testIncidentId } });
+        await prisma.paramedicReport.deleteMany({ where: { incidentId: testIncidentId } });
+        await prisma.emergencyIncident.deleteMany({ where: { id: testIncidentId } });
+      } catch {
+        // Safe cleanup
+      }
+    }
   });
 });

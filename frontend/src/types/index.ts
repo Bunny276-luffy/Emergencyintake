@@ -12,6 +12,7 @@ export type IncidentPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type IncidentStatus =
   | 'REPORTED'
   | 'DISPATCHED'
+  | 'PARAMEDIC_EN_ROUTE'
   | 'PATIENT_PICKED_UP'
   | 'TRANSPORTING'
   | 'ARRIVED_AT_HOSPITAL'
@@ -50,6 +51,29 @@ export interface Patient {
   bloodType?: string;
 }
 
+export interface MLTriagePrediction {
+  id?: string;
+  incidentId?: string;
+  modelVersion: string;
+  severityRecommendation: string;
+  confidence: number;
+  safetyEscalation: boolean;
+  topFactors?: string[];
+  createdAt?: string;
+  generatedAt?: string;
+}
+
+export interface MLETAPrediction {
+  id?: string;
+  incidentId?: string;
+  ambulanceId?: string;
+  predictedEtaMinutes: number;
+  lowerBound: number;
+  upperBound: number;
+  modelVersion: string;
+  createdAt?: string;
+}
+
 export interface EmergencyIncident {
   id: string;
   emergencyType: EmergencyType;
@@ -61,8 +85,11 @@ export interface EmergencyIncident {
   assignedAmbulanceId?: string;
   assignedParamedicId?: string;
   destinationHospitalId?: string;
+  idempotencyKey?: string;
   createdAt: string;
   updatedAt: string;
+  mlTriagePrediction?: MLTriagePrediction;
+  mlETAPrediction?: MLETAPrediction;
 }
 
 export interface Ambulance {

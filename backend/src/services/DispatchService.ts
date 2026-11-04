@@ -98,6 +98,28 @@ export class DispatchService {
       });
     }
 
+    // Verify incident existence before transaction
+    const incident = await incidentRepository.findById(request.incidentId);
+    if (!incident) {
+      throw new NotFoundError(`Incident '${request.incidentId}' not found`, {
+        source: 'DISPATCH_CENTER',
+        operation: 'ASSIGN_AMBULANCE',
+        incidentId: request.incidentId,
+      });
+    }
+
+    // Verify hospital existence if specified
+    if (request.hospitalId) {
+      const hospital = await hospitalRepository.findById(request.hospitalId);
+      if (!hospital) {
+        throw new NotFoundError(`Hospital '${request.hospitalId}' not found`, {
+          source: 'DISPATCH_CENTER',
+          operation: 'ASSIGN_AMBULANCE',
+          hospitalId: request.hospitalId,
+        });
+      }
+    }
+
     // Verify ambulance availability before transaction
     const ambulance = await ambulanceRepository.findById(request.ambulanceId);
     if (!ambulance) {
@@ -144,7 +166,6 @@ export class DispatchService {
     });
 
     // Attempt ML ETA prediction in background
-    const incident = await incidentRepository.findById(request.incidentId);
     if (incident && ambulance.currentLocation?.latitude && ambulance.currentLocation?.longitude) {
       // Very rough distance estimate for ML input (haversine)
       const R = 6371; // km
@@ -156,36 +177,77 @@ export class DispatchService {
       const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
       const distance_km = R * c;
 
-      MLService.predictETA({
-        distance_km: distance_km,
-        route_distance_km: distance_km * 1.3,
-        time_of_day: new Date().getHours() + new Date().getMinutes() / 60,
-        day_of_week: new Date().getDay(),
-        traffic_factor: 1.0, // Should be pulled from maps API, default 1.0
-        average_speed_kmh: 40,
-        road_complexity: 2,
-        weather_factor: 1.0,
-        ambulance_load_factor: 0.5,
-        pickup_delay_minutes: 1.5,
-      }).then(async (etaResult) => {
-        if (etaResult) {
-          try {
-            await prisma.mLETAPrediction.create({
-              data: {
-                incidentId: request.incidentId,
-                ambulanceId: request.ambulanceId,
-                predictedEtaMinutes: etaResult.predicted_eta_minutes,
-                lowerBound: etaResult.prediction_interval.lower,
-                upperBound: etaResult.prediction_interval.upper,
-                modelVersion: etaResult.model_version
-              }
-            });
-          } catch (e) {
-            // Ignore DB errors in background ML task
+      const etaPromise = (async () => {
+        try {
+          const etaResult = await MLService.predictETA({
+            distance_km: distance_km,
+            route_distance_km: distance_km * 1.3,
+            time_of_day: new Date().getHours() + new Date().getMinutes() / 60,
+            day_of_week: new Date().getDay(),
+            traffic_factor: 1.0, // Should be pulled from maps API, default 1.0
+            average_speed_kmh: 40,
+            road_complexity: 2,
+            weather_factor: 1.0,
+            ambulance_load_factor: 0.5,
+            pickup_delay_minutes: 1.5,
+          });
+
+          if (etaResult) {
+            await this.persistETAPrediction(request.incidentId, request.ambulanceId, etaResult);
           }
+        } catch {
+          // Ignore background errors
         }
-      }).catch(() => {});
+      })();
+
+      MLService.trackPrediction(etaPromise);
     }
+  }
+
+  private async persistETAPrediction(
+    incidentId: string,
+    ambulanceId: string,
+    etaResult: any
+  ): Promise<void> {
+    try {
+      // Guard against deleted or non-existent incident/ambulance
+      const incidentExists = await prisma.emergencyIncident.findUnique({
+        where: { id: incidentId },
+        select: { id: true },
+      });
+      if (!incidentExists) {
+        return;
+      }
+
+      const ambulanceExists = await prisma.ambulance.findUnique({
+        where: { id: ambulanceId },
+        select: { id: true },
+      });
+      if (!ambulanceExists) {
+        return;
+      }
+
+      await prisma.mLETAPrediction.create({
+        data: {
+          incidentId,
+          ambulanceId,
+          predictedEtaMinutes: etaResult.predicted_eta_minutes,
+          lowerBound: etaResult.prediction_interval.lower,
+          upperBound: etaResult.prediction_interval.upper,
+          modelVersion: etaResult.model_version,
+        },
+      });
+    } catch (err: any) {
+      // P2003 = foreign key violation (concurrent deletion), P2025 = record not found
+      if (err.code === 'P2003' || err.code === 'P2025') {
+        return;
+      }
+      // Ignore other DB errors in background ML task
+    }
+  }
+
+  public async waitForPendingPredictions(): Promise<void> {
+    await MLService.waitForPendingPredictions();
   }
 
   public async findCandidateHospitals(
@@ -224,6 +286,15 @@ export class DispatchService {
     hospitalId: string,
     bedType: 'EMERGENCY' | 'ICU' | 'GENERAL' = 'EMERGENCY'
   ): Promise<BedReservation> {
+    const incident = await incidentRepository.findById(incidentId);
+    if (!incident) {
+      throw new NotFoundError(`Incident '${incidentId}' not found for bed reservation`, {
+        source: 'DISPATCH_CENTER',
+        operation: 'CREATE_RESERVATION',
+        incidentId,
+      });
+    }
+
     const hospital = await hospitalRepository.findById(hospitalId);
     if (!hospital || !hospital.capacity.acceptingPatients) {
       throw new ValidationError(`Hospital '${hospitalId}' is not accepting patients`, {

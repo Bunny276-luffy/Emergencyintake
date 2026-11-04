@@ -6,6 +6,7 @@ export class AuditService {
   private static instance: AuditService;
   private auditLogs: AuditLogEntry[] = [];
   private idCounter = 1;
+  private pendingWrites = new Set<Promise<any>>();
 
   private constructor() {}
 
@@ -49,10 +50,23 @@ export class AuditService {
       // ignore
     }
 
-    // Asynchronously persist to database
-    auditRepository.recordLog(entry).catch(() => {});
+    // Asynchronously persist to database with tracking
+    const writePromise = auditRepository.recordLog(entry).catch(() => entry);
+    this.pendingWrites.add(writePromise);
+    writePromise.finally(() => {
+      this.pendingWrites.delete(writePromise);
+    });
 
     return entry;
+  }
+
+  /**
+   * Wait for any in-flight asynchronous database log writes to complete.
+   */
+  public async waitForPendingWrites(): Promise<void> {
+    if (this.pendingWrites.size > 0) {
+      await Promise.allSettled(Array.from(this.pendingWrites));
+    }
   }
 
   /**

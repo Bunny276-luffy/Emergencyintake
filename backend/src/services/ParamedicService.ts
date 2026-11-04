@@ -80,32 +80,62 @@ export class ParamedicService {
       incidentId: dto.incidentId,
     });
 
-    // Attempt ML prediction in background (don't block)
-    MLService.predictTriage({ ...dto.vitals, patientConditionSummary: dto.patientConditionSummary, incidentType: assigned.incident.emergencyType })
-      .then(async (mlResult) => {
+    // Attempt ML prediction in background with tracking and guard checks
+    const triagePromise = (async () => {
+      try {
+        const mlResult = await MLService.predictTriage({
+          ...dto.vitals,
+          patientConditionSummary: dto.patientConditionSummary,
+          incidentType: assigned.incident.emergencyType,
+        });
+
         if (mlResult) {
-          try {
-            await prisma.mLTriagePrediction.create({
-              data: {
-                incidentId: dto.incidentId,
-                modelVersion: mlResult.model_version,
-                severityRecommendation: mlResult.severity_class,
-                confidence: mlResult.confidence,
-                safetyEscalation: mlResult.safety_escalation,
-                topFactors: mlResult.top_factors,
-              }
-            });
-            // Could broadcast updated incident here if needed
-          } catch (e) {
-            // Ignore DB error, ML is just assistive
-          }
+          await this.persistTriagePrediction(dto.incidentId, mlResult);
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Ignore background prediction errors
+      }
+    })();
+
+    MLService.trackPrediction(triagePromise);
 
     webSocketManager.broadcastClinicalReport(report, assigned.incident.destinationHospitalId);
 
     return report;
+  }
+
+  private async persistTriagePrediction(incidentId: string, mlResult: any): Promise<void> {
+    try {
+      // Guard against deleted or non-existent incident
+      const incidentExists = await prisma.emergencyIncident.findUnique({
+        where: { id: incidentId },
+        select: { id: true },
+      });
+      if (!incidentExists) {
+        return;
+      }
+
+      await prisma.mLTriagePrediction.create({
+        data: {
+          incidentId,
+          modelVersion: mlResult.model_version,
+          severityRecommendation: mlResult.severity_class,
+          confidence: mlResult.confidence,
+          safetyEscalation: mlResult.safety_escalation,
+          topFactors: mlResult.top_factors,
+        },
+      });
+    } catch (err: any) {
+      // P2003 = foreign key violation (concurrent deletion), P2025 = record not found
+      if (err.code === 'P2003' || err.code === 'P2025') {
+        return;
+      }
+      // Ignore other DB errors in background ML task
+    }
+  }
+
+  public async waitForPendingPredictions(): Promise<void> {
+    await MLService.waitForPendingPredictions();
   }
 
   public async getClinicalReportByIncidentId(incidentId: string): Promise<ParamedicReport> {

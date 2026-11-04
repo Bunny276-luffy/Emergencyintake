@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { EmergencyIncident, ParamedicReport, Patient, TriageLevel } from '../types';
 import { api } from '../services/api';
 import { socketService } from '../services/socket';
-import { Activity, Stethoscope, Mic, Cpu, Send, CheckCircle2, AlertTriangle, Loader2, RefreshCw, Layers } from 'lucide-react';
+import { Activity, Stethoscope, Mic, Cpu, Send, CheckCircle2, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 
 export const ParamedicTeamApp: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -363,6 +363,14 @@ export const ParamedicTeamApp: React.FC = () => {
                 )}
                 {incident.destinationHospitalId && (
                   <div><strong style={{ color: 'var(--text-secondary)' }}>Destination Hospital:</strong> <span style={{ marginLeft: '0.35rem', fontWeight: '700', color: 'var(--accent-green)' }}>{incident.destinationHospitalId}</span></div>
+                )}
+                {report && (
+                  <div>
+                    <strong style={{ color: 'var(--text-secondary)' }}>Clinical Report:</strong>
+                    <span className="badge badge-purple" style={{ marginLeft: '0.35rem' }}>
+                      Transmitted ({new Date(report.createdAt).toLocaleTimeString()})
+                    </span>
+                  </div>
                 )}
               </div>
             </div>

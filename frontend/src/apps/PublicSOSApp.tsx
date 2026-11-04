@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { EmergencyIncident } from '../types';
 import { api } from '../services/api';
-import { AlertCircle, MapPin, CheckCircle, Search, AlertTriangle, Send, Loader2, User, Phone, ShieldAlert, HeartPulse } from 'lucide-react';
+import { AlertCircle, MapPin, CheckCircle, Search, AlertTriangle, Send, Loader2, Phone, ShieldAlert, HeartPulse } from 'lucide-react';
 
 export const PublicSOSApp: React.FC = () => {
   const [emergencyType, setEmergencyType] = useState('ACCIDENT');
@@ -296,7 +296,22 @@ export const PublicSOSApp: React.FC = () => {
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.875rem' }}>
                 <input type="text" style={{ flex: '1 1 100%' }} value={patientName} onChange={(e) => setPatientName(e.target.value)} placeholder="Patient Name" />
-                <input type="number" style={{ flex: '1 1 calc(50% - 0.5rem)' }} value={patientAge} onChange={(e) => setPatientAge(e.target.value)} placeholder="Age" />
+                <input type="number" style={{ flex: '1 1 calc(33% - 0.5rem)' }} value={patientAge} onChange={(e) => setPatientAge(e.target.value)} placeholder="Age" />
+                <select style={{ flex: '1 1 calc(33% - 0.5rem)' }} value={patientGender} onChange={(e) => setPatientGender(e.target.value as 'MALE' | 'FEMALE' | 'OTHER')}>
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                </select>
+                <select style={{ flex: '1 1 calc(33% - 0.5rem)' }} value={bloodType} onChange={(e) => setBloodType(e.target.value)}>
+                  <option value="O+">Blood: O+</option>
+                  <option value="O-">Blood: O-</option>
+                  <option value="A+">Blood: A+</option>
+                  <option value="A-">Blood: A-</option>
+                  <option value="B+">Blood: B+</option>
+                  <option value="B-">Blood: B-</option>
+                  <option value="AB+">Blood: AB+</option>
+                  <option value="AB-">Blood: AB-</option>
+                </select>
                 <input type="text" style={{ flex: '1 1 100%' }} value={medicalConditions} onChange={(e) => setMedicalConditions(e.target.value)} placeholder="Known Medical Conditions" />
                 <input type="text" style={{ flex: '1 1 100%' }} value={allergies} onChange={(e) => setAllergies(e.target.value)} placeholder="Allergies" />
               </div>

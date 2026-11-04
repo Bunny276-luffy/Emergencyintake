@@ -21,6 +21,8 @@ export interface CreatePublicSOSInput extends CreateIncidentDTO {
 }
 
 export class IncidentService {
+  private inFlightIdempotency = new Map<string, Promise<{ incident: EmergencyIncident; patient?: Patient }>>();
+
   public async createPublicSOSIncident(dto: CreatePublicSOSInput): Promise<{
     incident: EmergencyIncident;
     patient?: Patient;
@@ -43,22 +45,65 @@ export class IncidentService {
     }
 
     if (dto.idempotencyKey) {
-      const existing = await incidentRepository.findByIdempotencyKey(dto.idempotencyKey);
-      if (existing) {
-        if (existing.emergencyType !== dto.emergencyType || existing.description !== dto.description) {
+      // 1. Check in-flight concurrent requests for the same key synchronously
+      const inFlight = this.inFlightIdempotency.get(dto.idempotencyKey);
+      if (inFlight) {
+        const result = await inFlight;
+        if (result.incident.emergencyType !== dto.emergencyType || result.incident.description !== dto.description) {
           throw new AppError({
             message: 'Idempotency key reused with different payload',
             statusCode: HttpStatus.CONFLICT,
             severity: 'WARNING' as any,
             source: 'PUBLIC_SOS',
             service: 'incident-service',
-            operation: 'CREATE_INCIDENT'
+            operation: 'CREATE_INCIDENT',
           });
         }
-        return { incident: existing };
+        return result;
+      }
+
+      // Synchronously register the in-flight execution promise BEFORE any async await
+      const opPromise = this.processIdempotentSOS(dto);
+      this.inFlightIdempotency.set(dto.idempotencyKey, opPromise);
+
+      try {
+        return await opPromise;
+      } finally {
+        this.inFlightIdempotency.delete(dto.idempotencyKey);
       }
     }
 
+    return await this.executeCreateIncident(dto);
+  }
+
+  private async processIdempotentSOS(dto: CreatePublicSOSInput): Promise<{
+    incident: EmergencyIncident;
+    patient?: Patient;
+  }> {
+    // 1. Check already persisted incident in database
+    const existing = await incidentRepository.findByIdempotencyKey(dto.idempotencyKey!);
+    if (existing) {
+      if (existing.emergencyType !== dto.emergencyType || existing.description !== dto.description) {
+        throw new AppError({
+          message: 'Idempotency key reused with different payload',
+          statusCode: HttpStatus.CONFLICT,
+          severity: 'WARNING' as any,
+          source: 'PUBLIC_SOS',
+          service: 'incident-service',
+          operation: 'CREATE_INCIDENT',
+        });
+      }
+      return { incident: existing };
+    }
+
+    // 2. Not in database yet: execute creation
+    return await this.executeCreateIncident(dto);
+  }
+
+  private async executeCreateIncident(dto: CreatePublicSOSInput): Promise<{
+    incident: EmergencyIncident;
+    patient?: Patient;
+  }> {
     try {
       const incident = await incidentRepository.create({
         emergencyType: dto.emergencyType,
@@ -97,9 +142,10 @@ export class IncidentService {
 
       // Trigger Automation-First Dispatch Engine evaluation asynchronously
       if (process.env.DISABLE_AUTO_DISPATCH !== 'true') {
-        autoDispatchService.executeAutoDispatch(incident.id).catch((err) => {
+        const dispatchPromise = autoDispatchService.executeAutoDispatch(incident.id).catch((err) => {
           logger.error(`[AUTO_DISPATCH_BG_ERROR] Background auto-dispatch failed for ${incident.id}: ${err.message}`);
         });
+        autoDispatchService.trackDispatch(dispatchPromise);
       }
 
       return { incident, patient };
@@ -115,7 +161,7 @@ export class IncidentService {
               severity: 'WARNING' as any,
               source: 'PUBLIC_SOS',
               service: 'incident-service',
-              operation: 'CREATE_INCIDENT'
+              operation: 'CREATE_INCIDENT',
             });
           }
           return { incident: existing };

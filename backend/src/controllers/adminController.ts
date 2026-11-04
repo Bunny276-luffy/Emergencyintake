@@ -7,6 +7,8 @@ import { ambulanceRepository } from '../repositories/AmbulanceRepository';
 import { hospitalRepository } from '../repositories/HospitalRepository';
 import { HttpStatus } from '../utils/httpStatus';
 import { ErrorSeverity, SystemErrorSource } from '../errors/ErrorSeverity';
+import { prisma } from '../config/database';
+import bcrypt from 'bcryptjs';
 
 export const getSystemErrors = async (req: Request, res: Response): Promise<void> => {
   const { severity, source, resolved } = req.query;
@@ -110,5 +112,104 @@ export const getHospitalsOverview = async (req: Request, res: Response): Promise
     success: true,
     data: hospitals,
     total: hospitals.length,
+  });
+};
+
+export const listUsers = async (req: Request, res: Response): Promise<void> => {
+  const users = await prisma.user.findMany({
+    select: {
+      id: true,
+      username: true,
+      role: true,
+      isActive: true,
+      createdAt: true,
+      ambulanceId: true,
+      paramedicId: true,
+      hospitalId: true,
+      ambulance: { select: { vehicleNumber: true, driverName: true } },
+      hospital: { select: { name: true } },
+      paramedic: { select: { name: true, unitNumber: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  res.status(HttpStatus.OK).json({
+    success: true,
+    data: users,
+    total: users.length,
+  });
+};
+
+export const activateUser = async (req: Request, res: Response): Promise<void> => {
+  const { userId } = req.params;
+  const { isActive, role, ambulanceId, hospitalId, paramedicId } = req.body;
+  const updateData: any = {};
+  if (typeof isActive === 'boolean') updateData.isActive = isActive;
+  if (role) updateData.role = role;
+  if (ambulanceId !== undefined) updateData.ambulanceId = ambulanceId || null;
+  if (hospitalId !== undefined) updateData.hospitalId = hospitalId || null;
+  if (paramedicId !== undefined) updateData.paramedicId = paramedicId || null;
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: updateData,
+    select: { id: true, username: true, role: true, isActive: true },
+  });
+
+  res.status(HttpStatus.OK).json({
+    success: true,
+    message: `User ${user.username} account updated successfully`,
+    data: user,
+  });
+};
+
+export const createAdminUser = async (req: Request, res: Response): Promise<void> => {
+  const { username, password, role, ambulanceId, hospitalId, paramedicId, isActive } = req.body;
+  if (!username || !password || !role) {
+    res.status(HttpStatus.BAD_REQUEST).json({
+      success: false,
+      error: { message: 'Username, password, and role are required' },
+    });
+    return;
+  }
+
+  const existing = await prisma.user.findFirst({
+    where: { username: { equals: username, mode: 'insensitive' } },
+  });
+
+  if (existing) {
+    res.status(HttpStatus.CONFLICT).json({
+      success: false,
+      error: { message: `Username '${username}' is already in use.` },
+    });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const user = await prisma.user.create({
+    data: {
+      username,
+      passwordHash,
+      role,
+      isActive: isActive !== undefined ? isActive : true,
+      ambulanceId: ambulanceId || null,
+      hospitalId: hospitalId || null,
+      paramedicId: paramedicId || null,
+    },
+    select: { id: true, username: true, role: true, isActive: true, createdAt: true },
+  });
+
+  res.status(HttpStatus.CREATED).json({
+    success: true,
+    message: `Staff user '${user.username}' created successfully`,
+    data: user,
+  });
+};
+
+export const deleteUser = async (req: Request, res: Response): Promise<void> => {
+  const { userId } = req.params;
+  await prisma.user.delete({ where: { id: userId } });
+  res.status(HttpStatus.OK).json({
+    success: true,
+    message: `User ${userId} deleted successfully`,
   });
 };

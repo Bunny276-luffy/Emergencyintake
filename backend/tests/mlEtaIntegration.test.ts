@@ -57,4 +57,42 @@ describe('Phase 2B: ML ETA Integration', () => {
     // cleanup
     global.fetch = undefined as any;
   });
+
+  it('predictETA clears timeout in finally block across success, HTTP error, and network failure', async () => {
+    const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+
+    // 1. Success case
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        predicted_eta_minutes: 12.5,
+        model_version: 'eta-v1',
+        synthetic_model: true,
+        prediction_interval: { lower: 8.0, upper: 16.0 },
+      }),
+    }) as any;
+    const resSuccess = await MLService.predictETA(mockETARequest);
+    expect(resSuccess).not.toBeNull();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    clearTimeoutSpy.mockClear();
+
+    // 2. HTTP error response case
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+    }) as any;
+    const resHttpError = await MLService.predictETA(mockETARequest);
+    expect(resHttpError).toBeNull();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    clearTimeoutSpy.mockClear();
+
+    // 3. Network rejection case
+    global.fetch = jest.fn().mockRejectedValue(new Error('ECONNREFUSED')) as any;
+    const resNetError = await MLService.predictETA(mockETARequest);
+    expect(resNetError).toBeNull();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+
+    clearTimeoutSpy.mockRestore();
+    global.fetch = undefined as any;
+  });
 });

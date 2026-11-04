@@ -12,8 +12,11 @@ export class ReservationRepository implements IReservationRepository {
       try {
         const record = await prisma.bedReservation.findUnique({ where: { id } });
         if (record) return this.mapToDomain(record);
-      } catch {
-        // Fallback
+      } catch (err: any) {
+        if (err.code === 'P2003' || err.code === 'P2002' || err.code === 'P2025') {
+          throw err;
+        }
+        // Fallback only if database connection drops
       }
     }
     return this.fallbackStore.get(id) || null;
@@ -26,8 +29,11 @@ export class ReservationRepository implements IReservationRepository {
           where: filter ? (filter as any) : undefined,
         });
         return records.map((r) => this.mapToDomain(r));
-      } catch {
-        // Fallback
+      } catch (err: any) {
+        if (err.code === 'P2003' || err.code === 'P2002' || err.code === 'P2025') {
+          throw err;
+        }
+        // Fallback only if database connection drops
       }
     }
     let results = Array.from(this.fallbackStore.values());
@@ -76,8 +82,11 @@ export class ReservationRepository implements IReservationRepository {
         const mapped = this.mapToDomain(record);
         this.fallbackStore.set(mapped.id, mapped);
         return mapped;
-      } catch {
-        // Fallback
+      } catch (err: any) {
+        if (err.code === 'P2003' || err.code === 'P2002' || err.code === 'P2025') {
+          throw err;
+        }
+        // Fallback only if database connection drops
       }
     }
 
@@ -108,8 +117,11 @@ export class ReservationRepository implements IReservationRepository {
         const mapped = this.mapToDomain(record);
         this.fallbackStore.set(id, mapped);
         return mapped;
-      } catch {
-        // Fallback
+      } catch (err: any) {
+        if (err.code === 'P2003' || err.code === 'P2002' || err.code === 'P2025') {
+          throw err;
+        }
+        // Fallback only if database connection drops
       }
     }
 

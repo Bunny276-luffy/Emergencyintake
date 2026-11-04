@@ -19,6 +19,28 @@ export interface AutoDispatchDecision {
 }
 
 export class AutoDispatchService {
+  private pendingDispatches = new Set<Promise<any>>();
+
+  /**
+   * Tracks an asynchronous auto-dispatch promise so that tests or graceful shutdowns can await completion.
+   */
+  public trackDispatch<T>(p: Promise<T>): Promise<T> {
+    this.pendingDispatches.add(p);
+    p.finally(() => {
+      this.pendingDispatches.delete(p);
+    });
+    return p;
+  }
+
+  /**
+   * Waits for all currently in-flight background auto-dispatch operations to settle.
+   */
+  public async waitForPendingDispatches(): Promise<void> {
+    if (this.pendingDispatches.size > 0) {
+      await Promise.allSettled(Array.from(this.pendingDispatches));
+    }
+  }
+
   /**
    * Evaluates available ambulances and hospitals for an incident and automatically
    * executes ambulance assignment and hospital bed reservation if suitable candidates exist.

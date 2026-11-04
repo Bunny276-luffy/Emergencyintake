@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { EmergencyIncident, Ambulance, AmbulanceStatus } from '../types';
+import type { EmergencyIncident, Ambulance } from '../types';
 import { api } from '../services/api';
 import { socketService } from '../services/socket';
 import { LeafletMap } from '../components/LeafletMap';
@@ -97,10 +97,10 @@ export const AmbulanceDriverApp: React.FC = () => {
             const lng = pos.coords.longitude;
             setLatInput(lat.toFixed(6));
             setLngInput(lng.toFixed(6));
-            api.updateAmbulanceLocation(ambulanceId, {
-              latitude: lat,
-              longitude: lng,
-            }).catch(e => console.error('Failed to auto-update GPS', e));
+            if (typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng)) {
+              api.updateAmbulanceLocation(ambulanceId, lat, lng)
+                .catch(e => console.error('Failed to auto-update GPS', e));
+            }
           },
           (err) => {
             console.error('GPS watch error', err);
@@ -173,11 +173,14 @@ export const AmbulanceDriverApp: React.FC = () => {
   };
 
   const handleUpdateLocation = async () => {
+    const lat = parseFloat(latInput);
+    const lng = parseFloat(lngInput);
+    if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setError('Please provide valid decimal coordinates (Latitude: -90 to 90, Longitude: -180 to 180)');
+      return;
+    }
     try {
-      await api.updateAmbulanceLocation(ambulanceId, {
-        latitude: parseFloat(latInput),
-        longitude: parseFloat(lngInput),
-      });
+      await api.updateAmbulanceLocation(ambulanceId, lat, lng);
       fetchDriverState();
     } catch (err: any) {
       setError(err.message);

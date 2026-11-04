@@ -15,7 +15,7 @@ interface MLTriageRequest {
   incident_type: string;
 }
 
-interface MLTriageResponse {
+export interface MLTriageResponse {
   severity_class: string;
   confidence: number;
   model_version: string;
@@ -49,6 +49,32 @@ export interface MLEtaResponse {
 
 export class MLService {
   private static ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+  private static pendingPredictions = new Set<Promise<any>>();
+
+  /**
+   * Tracks an asynchronous prediction/persistence promise so tests and teardown
+   * can await all pending operations before terminating or deleting test data.
+   */
+  public static trackPrediction<T>(promise: Promise<T>): Promise<T> {
+    this.pendingPredictions.add(promise);
+    promise.finally(() => {
+      this.pendingPredictions.delete(promise);
+    });
+    return promise;
+  }
+
+  /**
+   * Waits for all currently in-flight prediction and persistence promises to settle.
+   */
+  public static async waitForPendingPredictions(): Promise<void> {
+    if (this.pendingPredictions.size > 0) {
+      await Promise.allSettled(Array.from(this.pendingPredictions));
+    }
+  }
+
+  public static getPendingPredictionCount(): number {
+    return this.pendingPredictions.size;
+  }
 
   public static async predictTriage(data: any): Promise<MLTriageResponse | null> {
     try {
@@ -71,23 +97,24 @@ export class MLService {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 sec timeout
 
-      const response = await fetch(`${this.ML_SERVICE_URL}/predict/triage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
+      try {
+        const response = await fetch(`${this.ML_SERVICE_URL}/predict/triage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
 
-      clearTimeout(timeoutId);
+        if (!response.ok) {
+          logger.warn(`ML Service returned status ${response.status}`);
+          return null; // Don't break emergency flow
+        }
 
-      if (!response.ok) {
-        logger.warn(`ML Service returned status ${response.status}`);
-        return null; // Don't break emergency flow
+        const result: MLTriageResponse = await response.json();
+        return result;
+      } finally {
+        clearTimeout(timeoutId);
       }
-
-      const result: MLTriageResponse = await response.json();
-      return result;
-
     } catch (error) {
       logger.error('ML Service prediction failed', { error: error instanceof Error ? error.message : error });
       // Return null, continue normal workflow without ML
@@ -100,23 +127,24 @@ export class MLService {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 sec timeout
 
-      const response = await fetch(`${this.ML_SERVICE_URL}/predict/eta`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
+      try {
+        const response = await fetch(`${this.ML_SERVICE_URL}/predict/eta`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
 
-      clearTimeout(timeoutId);
+        if (!response.ok) {
+          logger.warn(`ML Service ETA returned status ${response.status}`);
+          return null;
+        }
 
-      if (!response.ok) {
-        logger.warn(`ML Service ETA returned status ${response.status}`);
-        return null;
+        const result: MLEtaResponse = await response.json();
+        return result;
+      } finally {
+        clearTimeout(timeoutId);
       }
-
-      const result: MLEtaResponse = await response.json();
-      return result;
-
     } catch (error) {
       logger.error('ML Service ETA prediction failed', { error: error instanceof Error ? error.message : error });
       // Return null, continue normal workflow

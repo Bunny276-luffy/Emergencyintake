@@ -5,8 +5,7 @@ import { SystemErrorRecord } from '../errors/ErrorSeverity';
 import { AuditLogEntry, EmergencyIncident, Ambulance, ParamedicReport, BedReservation } from '../types';
 import jwt from 'jsonwebtoken';
 import { AuthorizationService } from '../services/AuthorizationService';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'emergency_super_secret_key_123!';
+import { config } from '../config';
 
 interface AuthenticatedSocket extends Socket {
   user?: {
@@ -42,7 +41,7 @@ export class WebSocketManager {
         return next(new Error('Authentication error: Token required'));
       }
       try {
-        const decoded = jwt.verify(token, JWT_SECRET) as { id: string; role: string };
+        const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string };
         socket.user = decoded;
         next();
       } catch (err) {

@@ -157,11 +157,11 @@ export const DispatchCenterApp: React.FC = () => {
     }
     setError(null);
     try {
-      await api.assignAmbulance({
-        incidentId: selectedIncident.id,
-        ambulanceId: assignAmbulanceId,
-        hospitalId: assignHospitalId || undefined,
-      });
+      await api.assignAmbulance(
+        selectedIncident.id,
+        assignAmbulanceId,
+        assignHospitalId || undefined
+      );
 
       if (assignHospitalId) {
         await api.createHospitalReservation(
@@ -185,12 +185,12 @@ export const DispatchCenterApp: React.FC = () => {
     }
     setError(null);
     try {
-      await api.executeEmergencyReroute({
-        incidentId: selectedIncident.id,
-        ambulanceId: selectedIncident.assignedAmbulanceId,
-        newHospitalId: rerouteHospitalId,
-        reason: rerouteReason,
-      });
+      await api.executeReroute(
+        selectedIncident.id,
+        selectedIncident.assignedAmbulanceId,
+        rerouteHospitalId,
+        rerouteReason
+      );
       setRerouteModalOpen(false);
       setRerouteReason('');
       await fetchDispatchData();

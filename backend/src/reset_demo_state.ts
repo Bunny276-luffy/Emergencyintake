@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import bcrypt from 'bcryptjs';
 import { prisma } from './config/database';
 
 async function main() {
@@ -119,7 +120,69 @@ async function main() {
     data: { status: 'HANDOFF_COMPLETED' },
   });
 
-  console.log('Clean demo state successfully restored.');
+  // 6. Ensure Demo Users exist with bcrypt password hashing
+  const demoUsers = [
+    {
+      id: 'ADMIN-001',
+      username: 'ADMIN-001',
+      role: 'ADMIN' as const,
+      password: process.env.DEMO_ADMIN_PASSWORD || 'admin123',
+    },
+    {
+      id: 'DISP-001',
+      username: 'DISP-001',
+      role: 'DISPATCHER' as const,
+      password: process.env.DEMO_DISPATCHER_PASSWORD || 'dispatch123',
+    },
+    {
+      id: 'AMB-001',
+      username: 'AMB-001',
+      role: 'AMBULANCE_DRIVER' as const,
+      ambulanceId: 'AMB-01',
+      password: process.env.DEMO_AMBULANCE_PASSWORD || 'amb123',
+    },
+    {
+      id: 'PARA-001',
+      username: 'PARA-001',
+      role: 'PARAMEDIC' as const,
+      paramedicId: 'PARAMEDIC_UNIT_1',
+      password: process.env.DEMO_PARAMEDIC_PASSWORD || 'para123',
+    },
+    {
+      id: 'HOSP-001',
+      username: 'HOSP-001',
+      role: 'HOSPITAL' as const,
+      hospitalId: 'HOSP-01',
+      password: process.env.DEMO_HOSPITAL_PASSWORD || 'hosp123',
+    },
+  ];
+
+  for (const u of demoUsers) {
+    const passwordHash = await bcrypt.hash(u.password, 10);
+    await prisma.user.upsert({
+      where: { username: u.username },
+      update: {
+        role: u.role,
+        isActive: true,
+        passwordHash,
+        ambulanceId: (u as any).ambulanceId || null,
+        paramedicId: (u as any).paramedicId || null,
+        hospitalId: (u as any).hospitalId || null,
+      },
+      create: {
+        id: u.id,
+        username: u.username,
+        role: u.role,
+        isActive: true,
+        passwordHash,
+        ambulanceId: (u as any).ambulanceId || null,
+        paramedicId: (u as any).paramedicId || null,
+        hospitalId: (u as any).hospitalId || null,
+      },
+    });
+  }
+
+  console.log('Clean demo state and demo user accounts successfully restored.');
 }
 
 main()

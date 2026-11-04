@@ -25,6 +25,23 @@ export class TransactionManager {
             throw new Error(`Ambulance ${ambulanceId} is not available for assignment`);
           }
 
+          const incident = await tx.emergencyIncident.findUnique({
+            where: { id: incidentId },
+          });
+
+          if (!incident) {
+            throw new Error(`Incident ${incidentId} not found`);
+          }
+
+          if (hospitalId) {
+            const hospital = await tx.hospital.findUnique({
+              where: { id: hospitalId },
+            });
+            if (!hospital) {
+              throw new Error(`Hospital ${hospitalId} not found`);
+            }
+          }
+
           await tx.emergencyIncident.update({
             where: { id: incidentId },
             data: {
@@ -49,8 +66,7 @@ export class TransactionManager {
           };
         });
       } catch (err: any) {
-        if (err.message.includes('not available')) throw err;
-        // Fallback to in-memory store if DB transaction fails
+        throw err;
       }
     }
 

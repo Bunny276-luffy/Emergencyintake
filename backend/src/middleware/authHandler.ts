@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'emergency_super_secret_key_123!';
+import { config } from '../config';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -18,7 +17,7 @@ export const authenticate = (req: AuthenticatedRequest, res: Response, next: Nex
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; role: string };
+    const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string };
     req.user = decoded;
     next();
   } catch (error) {
@@ -36,5 +35,5 @@ export const requireRole = (allowedRoles: string[]) => {
 };
 
 export const generateToken = (payload: { id: string; role: string }): string => {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '12h' });
+  return jwt.sign(payload, config.jwtSecret, { expiresIn: '12h' });
 };

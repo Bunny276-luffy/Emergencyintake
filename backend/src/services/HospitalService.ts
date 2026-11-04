@@ -178,10 +178,11 @@ export class HospitalService {
 
     webSocketManager.broadcastReservationDecision(updated!);
 
-    // Trigger automatic reroute engine asynchronously when reservation is rejected
-    autoDispatchService.executeAutoReroute(reservation.incidentId, hospitalId, `rejected bed reservation: ${reason}`).catch((err) => {
+    // Trigger automatic reroute engine asynchronously when reservation is rejected with tracking
+    const reroutePromise = autoDispatchService.executeAutoReroute(reservation.incidentId, hospitalId, `rejected bed reservation: ${reason}`).catch((err) => {
       logger.error(`[AUTO_REROUTE_BG_ERROR] Background auto-reroute failed for ${reservation.incidentId}: ${err.message}`);
     });
+    autoDispatchService.trackDispatch(reroutePromise);
 
     return updated!;
   }

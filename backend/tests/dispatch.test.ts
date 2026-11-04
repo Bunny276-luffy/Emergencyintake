@@ -147,4 +147,13 @@ describe('5. 108 Dispatch Center APIs (/api/dispatch)', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
+
+  afterAll(async () => {
+    const { auditService } = require('../src/services/AuditService');
+    const { autoDispatchService } = require('../src/services/AutoDispatchService');
+    const { MLService } = require('../src/services/MLService');
+    await MLService.waitForPendingPredictions();
+    await autoDispatchService.waitForPendingDispatches();
+    await auditService.waitForPendingWrites();
+  });
 });

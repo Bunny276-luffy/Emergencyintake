@@ -4,7 +4,7 @@ import { api } from '../services/api';
 import { socketService } from '../services/socket';
 import { LeafletMap } from '../components/LeafletMap';
 import type { MapMarkerItem } from '../components/LeafletMap';
-import { Building2, Bed, Activity, CheckCircle, XCircle, AlertTriangle, RefreshCw, MapPin, HeartPulse, Wind, Cpu, Loader2 } from 'lucide-react';
+import { Building2, Bed, CheckCircle, XCircle, AlertTriangle, RefreshCw, MapPin, HeartPulse, Wind, Cpu, Loader2 } from 'lucide-react';
 import { useAuth } from '../App';
 
 export const HospitalERApp: React.FC = () => {
