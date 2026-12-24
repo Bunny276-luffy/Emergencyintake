@@ -10,7 +10,8 @@ import type {
   AmbulanceStatus,
 } from '../types';
 
-export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:4000/api';
+const rawApiBase = ((import.meta as any).env?.VITE_API_URL || 'http://localhost:4000/api').replace(/\/+$/, '');
+export const API_BASE_URL = rawApiBase;
 
 async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T> {
   let response: Response;

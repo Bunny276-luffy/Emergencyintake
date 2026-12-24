@@ -1,9 +1,11 @@
 import { io, Socket } from 'socket.io-client';
 
 const rawApiUrl = (import.meta as any).env?.VITE_API_URL as string | undefined;
-const SOCKET_SERVER_URL =
-  (import.meta as any).env?.VITE_SOCKET_URL ||
-  (rawApiUrl ? rawApiUrl.replace(/\/api\/?$/, '') : 'http://localhost:4000');
+const rawWsUrl = ((import.meta as any).env?.VITE_WS_URL || (import.meta as any).env?.VITE_SOCKET_URL) as string | undefined;
+const SOCKET_SERVER_URL = (
+  rawWsUrl ||
+  (rawApiUrl ? rawApiUrl.replace(/\/api\/?$/, '') : 'http://localhost:4000')
+).replace(/\/+$/, '');
 
 class SocketService {
   private socket: Socket | null = null;

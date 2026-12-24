@@ -60,7 +60,7 @@ class DatabaseService {
       return {
         status: 'UNHEALTHY',
         latencyMs,
-        message: `PostgreSQL connection unavailable at ${process.env.DATABASE_URL || 'DATABASE_URL'}: ${errorMessage}`,
+        message: `PostgreSQL connection unavailable (DATABASE_URL): ${errorMessage}`,
       };
     }
   }

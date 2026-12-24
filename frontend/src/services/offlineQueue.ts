@@ -133,7 +133,8 @@ class OfflineQueue {
       if (entry.status !== 'queued') continue;
       try {
         const token = localStorage.getItem('auth_token');
-        const res = await fetch(`${(import.meta as any).env?.VITE_API_URL || 'http://localhost:4000/api'}${entry.endpoint}`, {
+        const baseApiUrl = ((import.meta as any).env?.VITE_API_URL || 'http://localhost:4000/api').replace(/\/+$/, '');
+        const res = await fetch(`${baseApiUrl}${entry.endpoint}`, {
           method: entry.method,
           headers: {
             'Content-Type': 'application/json',
