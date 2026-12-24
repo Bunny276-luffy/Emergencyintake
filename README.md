@@ -2,6 +2,17 @@
 
 > **Non-Clinical Simulation Prototype Disclaimer:** EVAKUATOR is a research and engineering simulation prototype built for demonstration and architectural evaluation. While geospatial routing uses real OpenStreetMap South India infrastructure and real Project OSRM road corridors, triage classification models use synthetic clinical training cohorts and archived public benchmarks (with synthetic traffic/weather defaults). This platform is **not clinically validated**, **not a certified medical device**, and **not certified for real-world emergency dispatch, triage, or medical diagnosis**. Every automated output is strictly decision-support only; final clinical decisions remain with qualified medical professionals. **For real emergencies in India, always dial `108` or `112`.**
 
+## Live Cloud Deployment
+
+| Service | Production URL / Infrastructure |
+| --- | --- |
+| **Live Web App (Vercel)** | [https://emergencyevacuator.vercel.app/](https://emergencyevacuator.vercel.app/) |
+| **Live REST + WebSocket API (Render)** | [https://evakuator-backend.onrender.com](https://evakuator-backend.onrender.com) |
+| **Live Clinical/CV/Voice ML Service (Render)** | [https://evakuator-ml.onrender.com](https://evakuator-ml.onrender.com) |
+| **Cloud Spatial Database** | Supabase PostgreSQL + PostGIS (`eu-west-1` Ireland, seeded with `20,481` South India hospitals & `626` `108` units) |
+
+> **Cold-Start Note:** Render Free Tier services spin down after 15 minutes of inactivity and may take ~30–50 seconds to wake up on the first request.
+
 ---
 
 ## Engineering Vision: Reclaiming India's Golden Hour
