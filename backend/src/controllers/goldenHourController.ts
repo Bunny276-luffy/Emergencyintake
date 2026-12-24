@@ -12,6 +12,8 @@ import { sbarHandoffService } from '../services/SBARHandoffService';
 import { offlineSyncService } from '../services/OfflineSyncService';
 import { dispatchSummaryService } from '../services/DispatchSummaryService';
 import { hospitalRepository } from '../repositories/HospitalRepository';
+import { sosAnchorRepository } from '../repositories/SOSAnchorRepository';
+import { incidentRepository } from '../repositories/IncidentRepository';
 import { prisma, dbService } from '../config/database';
 import { auditService } from '../services/AuditService';
 
@@ -228,8 +230,6 @@ export const submitDeduplicatedSOS = async (req: AuthenticatedRequest, res: Resp
 
   // Check 200m / 10-min spatio-temporal cluster BEFORE creating/dispatching a duplicate ambulance
   const probeId = `PROBE-${Date.now()}`;
-  const { sosAnchorRepository } = await import('../repositories/SOSAnchorRepository');
-  const { incidentRepository } = await import('../repositories/IncidentRepository');
   const windowStart = new Date(Date.now() - 10 * 60 * 1000);
   const nearby = await sosAnchorRepository.findWithinRadiusWindow(location.latitude, location.longitude, 200, windowStart, 20);
   const activeStatuses = ['REPORTED', 'DISPATCHED', 'PARAMEDIC_EN_ROUTE', 'PATIENT_PICKED_UP', 'TRANSPORTING', 'ARRIVED_AT_HOSPITAL'];

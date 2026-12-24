@@ -3,6 +3,7 @@ import { app } from './app';
 import { config } from '../config';
 import { logger } from '../utils/logger';
 import { webSocketManager } from './websocket';
+import { dbService } from '../config/database';
 
 const httpServer = createServer(app);
 
@@ -21,7 +22,6 @@ httpServer.listen(config.port, async () => {
 
   // Perform initial database connection check on boot
   try {
-    const { dbService } = await import('../config/database');
     const health = await dbService.checkDatabaseHealth();
     logger.info(`[DATABASE_STARTUP] Connection: ${health.status} (${health.message})`);
   } catch (err: any) {
