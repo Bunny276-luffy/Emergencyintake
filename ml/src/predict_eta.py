@@ -4,6 +4,7 @@ import json
 import pandas as pd
 import numpy as np
 from src.schemas import ETARequest, ETAResponse, ETAPredictionInterval
+from src.conformal import build_regressor_conformal
 
 # Cache model and metadata
 _model = None
@@ -59,6 +60,17 @@ def predict_eta(req: ETARequest) -> ETAResponse:
     
     lower = max(1.0, pred_eta - mae)
     upper = pred_eta + mae
+
+    # Split-conformal interval (calibrated on the held-out 20% split).
+    conformal_interval = None
+    calibration_quantile = None
+    try:
+        conformal = build_regressor_conformal(alpha=0.05, model_version="eta-v1")
+        low, high = conformal.predict_interval(pred_eta, lower_bound=1.0)
+        conformal_interval = ETAPredictionInterval(lower=round(low, 1), upper=round(high, 1))
+        calibration_quantile = round(float(conformal.quantile_), 4)
+    except Exception:
+        pass
     
     return ETAResponse(
         predicted_eta_minutes=round(pred_eta, 1),
@@ -67,5 +79,8 @@ def predict_eta(req: ETARequest) -> ETAResponse:
         prediction_interval=ETAPredictionInterval(
             lower=round(lower, 1),
             upper=round(upper, 1)
-        )
+        ),
+        conformal_level=0.95,
+        conformal_interval=conformal_interval,
+        calibration_quantile=calibration_quantile,
     )

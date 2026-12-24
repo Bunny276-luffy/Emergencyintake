@@ -14,7 +14,6 @@ import { socketService } from './services/socket';
 import { AuthProvider, useAuth, AuthContext } from './context/AuthContext';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 
-// Re-export for any existing consumers
 export { useAuth, AuthContext };
 
 const AuthGuard: React.FC<{ children: React.ReactNode; allowedRole?: string }> = ({
@@ -41,40 +40,22 @@ const AuthGuard: React.FC<{ children: React.ReactNode; allowedRole?: string }> =
         <div
           className="card"
           style={{
-            maxWidth: '480px',
+            maxWidth: '460px',
             width: '100%',
             textAlign: 'center',
             borderColor: 'var(--accent-red)',
-            padding: '2.5rem 1.5rem',
+            padding: '2rem 1.5rem',
           }}
         >
-          <div
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--accent-red-bg)',
-              color: 'var(--accent-red)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 1.25rem',
-            }}
-          >
-            <ShieldAlert size={32} />
-          </div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
+          <ShieldAlert size={28} color="var(--accent-red)" style={{ marginBottom: '0.75rem' }} />
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
             Access Restricted
           </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: 1.5 }}>
-            Your account ({user.username} &mdash; <strong>{user.role}</strong>) does not have operational clearance for this workstation.
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem', lineHeight: 1.5 }}>
+            Account <span style={{ fontFamily: 'var(--font-mono)' }}>{user.username}</span> ({user.role}) is not authorized for this console.
           </p>
-          <Link
-            to="/"
-            className="btn btn-primary"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', margin: '0 auto' }}
-          >
-            <ArrowLeft size={16} /> Return to Operations Gateway
+          <Link to="/" className="btn btn-primary">
+            <ArrowLeft size={15} /> Return to Gateway
           </Link>
         </div>
       </div>
@@ -89,7 +70,6 @@ const WorkstationWrapper: React.FC<{
   appTitle: string;
   roleBadge: { label: string; color: 'red' | 'blue' | 'green' | 'purple' | 'amber' };
   wsConnected: boolean;
-  publicAccess?: boolean;
 }> = ({ children, appTitle, roleBadge, wsConnected }) => {
   const { user, logout } = useAuth();
 
@@ -102,9 +82,7 @@ const WorkstationWrapper: React.FC<{
         user={user}
         onLogout={logout}
       />
-      <div style={{ flex: 1, padding: '1rem 0' }}>
-        {children}
-      </div>
+      <div style={{ flex: 1 }}>{children}</div>
     </div>
   );
 };
@@ -135,7 +113,6 @@ const AppRoutes: React.FC = () => {
 
   return (
     <Routes>
-      {/* Operations Gateway */}
       <Route
         path="/"
         element={
@@ -146,33 +123,29 @@ const AppRoutes: React.FC = () => {
         }
       />
 
-      {/* Auth */}
       <Route path="/login" element={<LoginApp />} />
       <Route path="/register" element={<RegisterApp />} />
 
-      {/* Workstation 1: Public SOS Emergency (Citizen Access) */}
       <Route
         path="/sos"
         element={
           <WorkstationWrapper
-            appTitle="Public SOS Emergency Portal"
-            roleBadge={{ label: 'Citizen Access', color: 'red' }}
+            appTitle="Public SOS"
+            roleBadge={{ label: 'SOS', color: 'red' }}
             wsConnected={wsConnected}
-            publicAccess={true}
           >
             <PublicSOSApp />
           </WorkstationWrapper>
         }
       />
 
-      {/* Workstation 2: 108 Dispatch Command */}
       <Route
         path="/dispatch"
         element={
           <AuthGuard allowedRole="DISPATCHER">
             <WorkstationWrapper
-              appTitle="108 Dispatch Command Console"
-              roleBadge={{ label: 'Dispatch Control', color: 'red' }}
+              appTitle="108 Dispatch CAD"
+              roleBadge={{ label: 'DISPATCH', color: 'red' }}
               wsConnected={wsConnected}
             >
               <DispatchCenterApp />
@@ -181,14 +154,13 @@ const AppRoutes: React.FC = () => {
         }
       />
 
-      {/* Workstation 3: Ambulance Driver Mobile Console */}
       <Route
         path="/ambulance"
         element={
           <AuthGuard allowedRole="AMBULANCE_DRIVER">
             <WorkstationWrapper
-              appTitle="Ambulance Driver Mobile Console"
-              roleBadge={{ label: 'Field Responder', color: 'blue' }}
+              appTitle="Ambulance Driver"
+              roleBadge={{ label: 'FLEET', color: 'blue' }}
               wsConnected={wsConnected}
             >
               <AmbulanceDriverApp />
@@ -197,14 +169,13 @@ const AppRoutes: React.FC = () => {
         }
       />
 
-      {/* Workstation 4: Paramedic Clinical Workspace */}
       <Route
         path="/paramedic"
         element={
           <AuthGuard allowedRole="PARAMEDIC">
             <WorkstationWrapper
-              appTitle="Paramedic Clinical Workspace"
-              roleBadge={{ label: 'Clinical Care', color: 'purple' }}
+              appTitle="Paramedic Clinical"
+              roleBadge={{ label: 'CLINICAL', color: 'purple' }}
               wsConnected={wsConnected}
             >
               <ParamedicTeamApp />
@@ -213,14 +184,13 @@ const AppRoutes: React.FC = () => {
         }
       />
 
-      {/* Workstation 5: Hospital ER Receiving Dashboard */}
       <Route
         path="/hospital"
         element={
           <AuthGuard allowedRole="HOSPITAL">
             <WorkstationWrapper
-              appTitle="Hospital ER Receiving Dashboard"
-              roleBadge={{ label: 'Receiving ER', color: 'green' }}
+              appTitle="Hospital ER"
+              roleBadge={{ label: 'ER', color: 'green' }}
               wsConnected={wsConnected}
             >
               <HospitalERApp />
@@ -229,14 +199,13 @@ const AppRoutes: React.FC = () => {
         }
       />
 
-      {/* Workstation 6: Admin Command Center Monitoring */}
       <Route
         path="/admin"
         element={
           <AuthGuard allowedRole="ADMIN">
             <WorkstationWrapper
-              appTitle="Admin Command Center Monitoring"
-              roleBadge={{ label: 'Global Audit', color: 'amber' }}
+              appTitle="Admin Operations"
+              roleBadge={{ label: 'ADMIN', color: 'amber' }}
               wsConnected={wsConnected}
             >
               <AdminCommandCenterApp />
@@ -245,7 +214,6 @@ const AppRoutes: React.FC = () => {
         }
       />
 
-      {/* Fallback */}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
@@ -256,7 +224,7 @@ export const App: React.FC = () => {
     <AuthProvider>
       <BrowserRouter>
         <div className="app-container">
-          <main className="app-view" style={{ padding: 0 }}>
+          <main className="app-view" style={{ padding: 0, maxWidth: '100%' }}>
             <AppRoutes />
           </main>
         </div>

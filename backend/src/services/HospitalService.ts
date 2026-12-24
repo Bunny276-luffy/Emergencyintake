@@ -165,6 +165,16 @@ export class HospitalService {
       status: 'REJECTED',
     });
 
+    // Release the corresponding BedHold so the rejected bed returns to inventory.
+    const activeHold = await reservationRepository.findActiveBedHold(
+      reservation.incidentId,
+      hospitalId,
+      reservation.bedType
+    );
+    if (activeHold) {
+      await reservationRepository.releaseBedHold(activeHold.id, 'REJECTED');
+    }
+
     await auditService.logEvent({
       who: `HOSPITAL_${hospitalId}`,
       what: `Hospital REJECTED bed reservation ${reservationId} for incident ${reservation.incidentId}. Reason: ${reason}`,

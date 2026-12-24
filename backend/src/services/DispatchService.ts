@@ -254,7 +254,8 @@ export class DispatchService {
     latitude: number,
     longitude: number,
     requiredBedType: 'EMERGENCY' | 'ICU' = 'EMERGENCY',
-    radiusMeters = 50000
+    radiusMeters = 50000,
+    requiredSpecialties: string[] = []
   ): Promise<Array<{ hospital: Hospital; distanceMeters: number }>> {
     const nearestResults = await hospitalRepository.findNearestAcceptingHospitalsSpatial(
       latitude,
@@ -267,6 +268,14 @@ export class DispatchService {
     for (const res of nearestResults) {
       const hosp = await hospitalRepository.findById(res.hospitalId);
       if (hosp && hosp.capacity.acceptingPatients) {
+        // Specialty check
+        if (requiredSpecialties.length > 0) {
+          const hasSpecs = requiredSpecialties.every(s => 
+            hosp.specialties.some(hs => hs.toUpperCase() === s.toUpperCase())
+          );
+          if (!hasSpecs) continue;
+        }
+
         const hasBed =
           requiredBedType === 'ICU'
             ? hosp.capacity.availableICUBeds > 0
@@ -305,21 +314,23 @@ export class DispatchService {
       });
     }
 
-    const reservation = await reservationRepository.create({
+    // Stage 2A: create a reservation plus an atomic 20-minute BedHold lock
+    // and decrement the target bed inventory in the same operation.
+    const { reservation, hold } = await reservationRepository.createWithHold({
       incidentId,
       hospitalId,
       bedType,
-      status: 'PENDING',
     });
 
     await auditService.logEvent({
       who: '108_DISPATCH_OPERATOR',
-      what: `Requested bed reservation ${reservation.id} at hospital ${hospitalId} for incident ${incidentId}`,
+      what: `Requested bed reservation ${reservation.id} with 20-min hold ${hold.id} at hospital ${hospitalId} for incident ${incidentId}`,
       source: 'DISPATCH_CENTER',
       action: 'CREATE_RESERVATION',
       result: 'SUCCESS',
       incidentId,
       hospitalId,
+      metadata: { bedHoldId: hold.id, bedHoldTtlSeconds: 1200 },
     });
 
     webSocketManager.broadcastReservationRequested(reservation);

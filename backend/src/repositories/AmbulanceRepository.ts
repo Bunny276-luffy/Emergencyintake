@@ -51,6 +51,9 @@ export class AmbulanceRepository implements IAmbulanceRepository {
       driverName: item.driverName || 'UNASSIGNED',
       driverPhone: item.driverPhone || '0000000000',
       status: item.status || 'AVAILABLE',
+      fleetTier: item.fleetTier || 'BLS',
+      hasVentilator: item.hasVentilator ?? false,
+      hasDefibrillator: item.hasDefibrillator ?? false,
       currentLocation: item.currentLocation,
       currentIncidentId: item.currentIncidentId,
       destinationHospitalId: item.destinationHospitalId,
@@ -67,6 +70,9 @@ export class AmbulanceRepository implements IAmbulanceRepository {
             driverName: ambulance.driverName,
             driverPhone: ambulance.driverPhone,
             status: ambulance.status as PrismaAmbulanceStatus,
+            fleetTier: ambulance.fleetTier as any,
+            hasVentilator: ambulance.hasVentilator ?? false,
+            hasDefibrillator: ambulance.hasDefibrillator ?? false,
             latitude: ambulance.currentLocation?.latitude,
             longitude: ambulance.currentLocation?.longitude,
           },
@@ -100,6 +106,9 @@ export class AmbulanceRepository implements IAmbulanceRepository {
       try {
         const updateData: any = {};
         if (item.status) updateData.status = item.status as PrismaAmbulanceStatus;
+        if (item.fleetTier) updateData.fleetTier = item.fleetTier as any;
+        if (item.hasVentilator !== undefined) updateData.hasVentilator = item.hasVentilator;
+        if (item.hasDefibrillator !== undefined) updateData.hasDefibrillator = item.hasDefibrillator;
         if (item.currentIncidentId !== undefined) updateData.currentIncidentId = item.currentIncidentId;
         if (item.destinationHospitalId !== undefined) updateData.destinationHospitalId = item.destinationHospitalId;
         if (item.etaSeconds !== undefined) updateData.etaSeconds = item.etaSeconds;
@@ -144,6 +153,9 @@ export class AmbulanceRepository implements IAmbulanceRepository {
       driverName: record.driverName,
       driverPhone: record.driverPhone,
       status: record.status,
+      fleetTier: record.fleetTier || 'BLS',
+      hasVentilator: record.hasVentilator ?? false,
+      hasDefibrillator: record.hasDefibrillator ?? false,
       currentLocation:
         record.latitude !== null && record.longitude !== null
           ? { latitude: record.latitude, longitude: record.longitude }

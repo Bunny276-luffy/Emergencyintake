@@ -1,19 +1,7 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import {
-  AlertCircle,
-  Truck,
-  Stethoscope,
-  Building2,
-  Radio,
-  ShieldAlert,
-  ArrowRight,
-  Lock,
-  Activity,
-  PhoneCall,
-} from 'lucide-react';
-import { StatusBadge } from '../components/StatusBadge';
+import { ArrowRight, Lock, PhoneCall } from 'lucide-react';
 
 interface GatewayAppProps {
   wsConnected?: boolean;
@@ -43,327 +31,225 @@ export const GatewayApp: React.FC<GatewayAppProps> = () => {
   const workstations = [
     {
       id: 'sos',
-      title: 'Public SOS Emergency',
-      roleLabel: 'Citizen Access',
-      badgeVariant: 'red' as const,
-      icon: AlertCircle,
-      iconColor: 'var(--accent-red)',
-      iconBg: 'var(--accent-red-bg)',
-      description: 'Immediate civilian emergency dispatch request with GPS location capture and incident tracking.',
+      title: 'Public SOS',
+      tag: 'NO LOGIN',
+      badge: 'red',
+      meta: 'EN/TE/HI Regex NLP · OpenCV Hazard Check · 200m Dedup',
       path: '/sos',
       authRequired: false,
-      btnClass: 'btn-danger',
-      btnText: 'Report Emergency (SOS)',
+      cta: 'Open SOS Console',
     },
     {
       id: 'dispatch',
-      title: '108 Dispatch Command',
-      roleLabel: 'Dispatcher / Admin',
-      badgeVariant: 'red' as const,
-      icon: Radio,
-      iconColor: 'var(--accent-red)',
-      iconBg: 'var(--accent-red-bg)',
-      description: 'Central incident queue, PostGIS fleet discovery, nearest unit allocation, hospital reservation, and rerouting.',
+      title: '108 Dispatch CAD',
+      tag: 'DISPATCHER',
+      badge: 'red',
+      meta: 'ALS/BLS Capability Graph · 20m Bed-Hold · 800m Corridor',
       path: '/dispatch',
       authRequired: true,
       allowedRole: 'DISPATCHER',
-      btnClass: 'btn-danger',
-      btnText: 'Launch Dispatch Console',
+      cta: 'Open CAD Console',
     },
     {
       id: 'ambulance',
       title: 'Ambulance Driver',
-      roleLabel: 'Field Responder',
-      badgeVariant: 'blue' as const,
-      icon: Truck,
-      iconColor: 'var(--accent-blue)',
-      iconBg: 'var(--accent-blue-bg)',
-      description: 'Real-time vehicle telemetry transmission, assignment routing, scene arrival, and patient handoff.',
+      tag: 'FLEET',
+      badge: 'blue',
+      meta: 'GPS Telemetry · 5-Step Lifecycle · Route Map',
       path: '/ambulance',
       authRequired: true,
       allowedRole: 'AMBULANCE_DRIVER',
-      btnClass: 'btn-primary',
-      btnText: 'Launch Driver Console',
+      cta: 'Open Driver Console',
     },
     {
       id: 'paramedic',
-      title: 'Paramedic Team',
-      roleLabel: 'Clinical Care',
-      badgeVariant: 'purple' as const,
-      icon: Stethoscope,
-      iconColor: 'var(--accent-purple)',
-      iconBg: 'var(--accent-purple-bg)',
-      description: 'Field clinical assessment, live vitals recording, ML triage decision support, and Gemini structured handoffs.',
+      title: 'Paramedic Clinical',
+      tag: 'PARAMEDIC',
+      badge: 'purple',
+      meta: 'NEWS2 + Shock Index · PM RAHAT Pre-Auth · SHA-256 SBAR',
       path: '/paramedic',
       authRequired: true,
       allowedRole: 'PARAMEDIC',
-      btnClass: 'btn-secondary',
-      btnText: 'Launch Clinical Workspace',
+      cta: 'Open Clinical Console',
     },
     {
       id: 'hospital',
-      title: 'Hospital / ER Operations',
-      roleLabel: 'Receiving ER',
-      badgeVariant: 'green' as const,
-      icon: Building2,
-      iconColor: 'var(--accent-green)',
-      iconBg: 'var(--accent-green-bg)',
-      description: 'Incoming unit pre-arrival alerts, ER bed and ICU inventory tracking, and reservation confirmation.',
+      title: 'Hospital ER',
+      tag: 'HOSPITAL',
+      badge: 'green',
+      meta: '20m ICU Bed-Hold · Capacity Grid · SBAR Verification',
       path: '/hospital',
       authRequired: true,
       allowedRole: 'HOSPITAL',
-      btnClass: 'btn-success',
-      btnText: 'Launch ER Dashboard',
+      cta: 'Open ER Console',
     },
     {
       id: 'admin',
-      title: 'Admin Command Center',
-      roleLabel: 'Administrator',
-      badgeVariant: 'amber' as const,
-      icon: ShieldAlert,
-      iconColor: 'var(--accent-amber)',
-      iconBg: 'var(--accent-amber-bg)',
-      description: 'System diagnostics, user authorization and activation, audit governance, fleet overview, and error tracking.',
+      title: 'Admin Operations',
+      tag: 'ADMIN',
+      badge: 'amber',
+      meta: 'Engine Health · RBAC Directory · Audit Log Stream',
       path: '/admin',
       authRequired: true,
       allowedRole: 'ADMIN',
-      btnClass: 'btn-secondary',
-      btnText: 'Launch Admin Console',
+      cta: 'Open Admin Console',
     },
   ];
 
+  const engines = [
+    'NEWS2 + Shock Index Floor',
+    'Split-Conformal ESI (α=0.05)',
+    'OpenCV Hazard Detection',
+    'EN / TE / HI Regex NLP',
+    'Haversine 200m Dedup',
+    'ALS/BLS Capability Routing',
+  ];
+
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-      {/* Hero Banner */}
-      <section
+    <div style={{ maxWidth: '1240px', width: '100%', margin: '0 auto', padding: '1.75rem 1.25rem', flex: 1 }}>
+      {/* Compact Command Header */}
+      <div
+        className="card"
         style={{
-          padding: '3rem 1.5rem 2.5rem',
-          borderBottom: '1px solid var(--border-color)',
-          backgroundColor: 'var(--bg-surface)',
           display: 'flex',
-          flexDirection: 'column',
           alignItems: 'center',
-          textAlign: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1.25rem',
+          padding: '1.5rem 1.75rem',
+          marginBottom: '1.25rem',
+          borderLeft: '3px solid var(--accent-red)',
         }}
       >
-        <div style={{ maxWidth: '850px', width: '100%' }}>
+        <div style={{ maxWidth: '720px' }}>
           <div
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.25rem 0.75rem',
-              borderRadius: 'var(--radius-full)',
-              backgroundColor: 'var(--bg-secondary)',
-              border: '1px solid var(--border-color)',
-              fontSize: '0.75rem',
-              fontWeight: 700,
-              color: 'var(--text-secondary)',
-              marginBottom: '1rem',
+              fontSize: '0.7rem',
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--text-muted)',
+              letterSpacing: '0.08em',
               textTransform: 'uppercase',
-              letterSpacing: '0.05em',
+              marginBottom: '0.4rem',
             }}
           >
-            <Activity size={14} color="var(--accent-red)" />
-            National Emergency Operations Grid
+            DETERMINISTIC 108 EMS & TRAUMA COORDINATION · LOCAL SIMULATION PROTOTYPE
           </div>
-
           <h1
             style={{
-              fontSize: '2.5rem',
+              fontSize: '1.75rem',
               fontWeight: 800,
-              fontFamily: 'var(--font-heading)',
-              letterSpacing: '-0.03em',
-              lineHeight: 1.15,
-              color: 'var(--text-primary)',
-              marginBottom: '1rem',
+              letterSpacing: '-0.025em',
+              lineHeight: 1.2,
+              marginBottom: '0.45rem',
             }}
           >
-            Mission-Critical Emergency AI Command & Dispatch
+            EVAKUATOR Golden-Hour Command Grid
           </h1>
-
-          <p
-            style={{
-              fontSize: '1.05rem',
-              color: 'var(--text-secondary)',
-              lineHeight: 1.5,
-              maxWidth: '680px',
-              margin: '0 auto 1.75rem',
-            }}
-          >
-            Unified coordination connecting citizens, 108 dispatch, ambulance crews, paramedics, and hospital ERs with
-            machine-learning triage and real-time spatial routing.
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.45, margin: 0 }}>
+            Core triage, scene hazard checks, voice parsing, deduplication, and routing execute strictly on internal deterministic algorithms with zero external cloud LLM dependency.
           </p>
+        </div>
 
-          {/* Active Session Callout or Public Quick Action */}
+        <div style={{ display: 'flex', gap: '0.625rem', flexWrap: 'wrap' }}>
+          <Link to="/sos" className="btn btn-danger" style={{ padding: '0.7rem 1.25rem', fontWeight: 700 }}>
+            <PhoneCall size={16} /> Public SOS
+          </Link>
           {user ? (
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '1rem',
-                padding: '0.75rem 1.25rem',
-                backgroundColor: 'var(--bg-secondary)',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-md)',
-              }}
+            <button
+              onClick={() => navigate(getDashboardPath(user.role))}
+              className="btn btn-primary"
+              style={{ padding: '0.7rem 1.15rem' }}
             >
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  Active Operational Session
-                </div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {user.username} <span style={{ color: 'var(--accent-blue)' }}>({user.role})</span>
-                </div>
-              </div>
-              <button
-                onClick={() => navigate(getDashboardPath(user.role))}
-                className="btn btn-primary"
-                style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
-              >
-                Go to My Workstation <ArrowRight size={15} />
-              </button>
-            </div>
+              My Console <ArrowRight size={15} />
+            </button>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-              <Link
-                to="/sos"
-                className="btn btn-danger btn-lg"
-                style={{ padding: '0.75rem 1.5rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                <PhoneCall size={18} /> Public SOS (No Login Needed)
-              </Link>
-              <Link
-                to="/login"
-                className="btn btn-secondary btn-lg"
-                style={{ padding: '0.75rem 1.5rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                Staff Access Sign In <ArrowRight size={16} />
-              </Link>
-            </div>
+            <Link to="/login" className="btn btn-secondary" style={{ padding: '0.7rem 1.15rem' }}>
+              Staff Login <ArrowRight size={15} />
+            </Link>
           )}
         </div>
-      </section>
+      </div>
 
-      {/* Workstation Grid */}
-      <section style={{ maxWidth: '1280px', width: '100%', margin: '0 auto', padding: '2.5rem 1.5rem', flex: 1 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, fontFamily: 'var(--font-heading)', margin: 0 }}>
-              Operational Workstations
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0.2rem 0 0' }}>
-              Select your authorized console to initiate isolated operational procedures
-            </p>
-          </div>
-        </div>
+      {/* Engine Strip */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '0.5rem',
+          marginBottom: '1.25rem',
+        }}
+      >
+        {engines.map((eng) => (
+          <span
+            key={eng}
+            style={{
+              fontSize: '0.72rem',
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--text-secondary)',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '4px',
+              padding: '0.3rem 0.6rem',
+            }}
+          >
+            {eng}
+          </span>
+        ))}
+      </div>
 
-        <div className="grid-3" style={{ gap: '1.5rem' }}>
-          {workstations.map((ws) => {
-            const IconComponent = ws.icon;
-            const isAuthorized = !ws.authRequired || (user && (user.role === ws.allowedRole || user.role === 'ADMIN'));
-
-            return (
-              <div
-                key={ws.id}
-                className="card workstation-card"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  padding: '1.75rem',
-                  border: isAuthorized && ws.id !== 'sos' && user ? '1px solid var(--accent-blue)' : undefined,
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
-                    <div
-                      style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor: ws.iconBg,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <IconComponent size={24} color={ws.iconColor} />
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                      <StatusBadge label={ws.roleLabel} variant={ws.badgeVariant} size="sm" />
-                      {ws.authRequired && !user && (
-                        <span title="Restricted: Requires staff credentials" style={{ color: 'var(--text-muted)' }}>
-                          <Lock size={14} />
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <h3
-                    style={{
-                      fontSize: '1.2rem',
-                      fontWeight: 800,
-                      fontFamily: 'var(--font-heading)',
-                      marginBottom: '0.5rem',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    {ws.title}
-                  </h3>
-
-                  <p
-                    style={{
-                      fontSize: '0.875rem',
-                      color: 'var(--text-secondary)',
-                      lineHeight: 1.5,
-                      marginBottom: '1.5rem',
-                    }}
-                  >
-                    {ws.description}
-                  </p>
+      {/* 6 Workstations Grid */}
+      <div className="grid-3" style={{ gap: '0.875rem' }}>
+        {workstations.map((ws) => {
+          const isMine = !ws.authRequired || (user && user.role === ws.allowedRole);
+          return (
+            <div
+              key={ws.id}
+              className="card"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                padding: '1.25rem',
+                borderColor: isMine && ws.authRequired ? 'var(--accent-blue)' : 'var(--border-color)',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.7rem' }}>
+                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>{ws.title}</h2>
+                  <span className={`badge badge-${ws.badge}`} style={{ fontSize: '0.62rem' }}>
+                    {ws.tag}
+                  </span>
                 </div>
-
-                <div>
-                  {ws.authRequired && !user ? (
-                    <Link
-                      to="/login"
-                      className="btn btn-secondary"
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.5rem',
-                        fontSize: '0.85rem',
-                      }}
-                    >
-                      <Lock size={14} /> Sign In to Access
-                    </Link>
-                  ) : (
-                    <Link
-                      to={ws.path}
-                      className={`btn ${ws.btnClass}`}
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.5rem',
-                        fontSize: '0.85rem',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {ws.btnText} <ArrowRight size={15} />
-                    </Link>
-                  )}
-                </div>
+                <p
+                  style={{
+                    fontSize: '0.78rem',
+                    fontFamily: 'var(--font-mono)',
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.5,
+                    marginBottom: '1rem',
+                  }}
+                >
+                  {ws.meta}
+                </p>
               </div>
-            );
-          })}
-        </div>
-      </section>
+
+              {ws.authRequired && !user ? (
+                <Link to="/login" className="btn btn-secondary" style={{ width: '100%', padding: '0.5rem', fontSize: '0.8rem' }}>
+                  <Lock size={13} /> Sign In
+                </Link>
+              ) : (
+                <Link
+                  to={ws.path}
+                  className={`btn ${ws.id === 'sos' ? 'btn-danger' : 'btn-secondary'}`}
+                  style={{ width: '100%', padding: '0.5rem', fontSize: '0.8rem' }}
+                >
+                  {ws.cta} <ArrowRight size={14} />
+                </Link>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };

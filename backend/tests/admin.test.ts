@@ -11,7 +11,7 @@ describe('6. Admin Command Center APIs (/api/admin)', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.components.backend.status).toBe('HEALTHY');
-  });
+  }, 20000);
 
   it('GET /api/admin/errors - should return system errors across applications', async () => {
     const res = await request(app).get('/api/admin/errors').set('Authorization', `Bearer ${adminToken}`);

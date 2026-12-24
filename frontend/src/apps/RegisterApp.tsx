@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import {
   Activity,
   AlertTriangle,
@@ -8,72 +9,154 @@ import {
   Eye,
   EyeOff,
   UserPlus,
-  ArrowRight,
-  Info,
+  Shield,
+  ArrowLeft,
+  Search,
 } from 'lucide-react';
 
-export const RegisterApp: React.FC = () => {
-  const [formData, setFormData] = useState({
-    fullName: '',
-    username: '',
-    email: '',
-    phone: '',
-    role: 'DISPATCHER',
-    password: '',
-    confirmPassword: '',
-    termsAccepted: false,
-  });
+type AccountMode = 'CITIZEN' | 'STAFF';
 
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [submittedUser, setSubmittedUser] = useState<any | null>(null);
+const BLOOD_GROUPS = ['', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
+
+const passwordScore = (pw: string): { score: number; label: string; color: string } => {
+  if (!pw) return { score: 0, label: '', color: '#1E2633' };
+  let score = 0;
+  if (pw.length >= 8) score += 1;
+  if (/[A-Za-z]/.test(pw) && /\d/.test(pw)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score += 1;
+  if (score <= 1) return { score: 1, label: 'Weak', color: '#EF4444' };
+  if (score === 2) return { score: 2, label: 'Good', color: '#F59E0B' };
+  return { score: 3, label: 'Strong', color: '#10B981' };
+};
+
+export const RegisterApp: React.FC = () => {
+  const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value, type } = e.target;
-    if (type === 'checkbox') {
-      const checked = (e.target as HTMLInputElement).checked;
-      setFormData((prev) => ({ ...prev, [name]: checked }));
-    } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
+  const [mode, setMode] = useState<AccountMode>('CITIZEN');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [username, setUsername] = useState('');
+  const [role, setRole] = useState<'DISPATCHER' | 'AMBULANCE_DRIVER' | 'PARAMEDIC' | 'HOSPITAL'>('PARAMEDIC');
+  const [bloodGroup, setBloodGroup] = useState('');
+  const [emergencyContact, setEmergencyContact] = useState('');
+  const [abhaId, setAbhaId] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+
+  // Real South India Hospital / 108 Ambulance picker for EMS Staff
+  const [unitQuery, setUnitQuery] = useState('');
+  const [unitResults, setUnitResults] = useState<any[]>([]);
+  const [selectedUnit, setSelectedUnit] = useState<{ id: string; label: string } | null>(null);
+  const [unitLoading, setUnitLoading] = useState(false);
+  const [showUnits, setShowUnits] = useState(false);
+  const searchTimerRef = useRef<any>(null);
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingStaff, setPendingStaff] = useState<any | null>(null);
+
+  const unitType: 'hospital' | 'ambulance' = role === 'AMBULANCE_DRIVER' ? 'ambulance' : 'hospital';
+  const showUnitPicker = role === 'HOSPITAL' || role === 'AMBULANCE_DRIVER';
+  const strength = passwordScore(password);
+
+  const handleUnitSearch = (q: string) => {
+    setUnitQuery(q);
+    setSelectedUnit(null);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (q.trim().length < 2) {
+      setUnitResults([]);
+      setShowUnits(false);
+      return;
     }
+    searchTimerRef.current = setTimeout(async () => {
+      setUnitLoading(true);
+      try {
+        const list = await api.searchAuthUnits(q.trim(), unitType);
+        setUnitResults(Array.isArray(list) ? list : []);
+        setShowUnits(true);
+      } catch {
+        setUnitResults([]);
+      } finally {
+        setUnitLoading(false);
+      }
+    }, 280);
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
+  const switchMode = (next: AccountMode) => {
+    setMode(next);
+    setError(null);
+    setUnitQuery('');
+    setUnitResults([]);
+    setSelectedUnit(null);
+    setShowUnits(false);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      setError('Password must be at least 8 characters and include both letters and numbers.');
       return;
     }
-
-    if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match. Please verify both password fields.');
-      return;
-    }
-
-    if (!formData.termsAccepted) {
-      setError('You must acknowledge the operational security and compliance policies.');
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
       return;
     }
 
     setLoading(true);
-
     try {
-      const res = await api.register({
-        username: formData.username.trim(),
-        password: formData.password,
-        role: formData.role,
-        fullName: formData.fullName.trim(),
-        email: formData.email.trim(),
-        phone: formData.phone.trim(),
-      });
-
-      setSubmittedUser(res.user);
+      if (mode === 'CITIZEN') {
+        if (!email.trim() && !phone.trim()) {
+          setError('Provide an email address or +91 mobile number.');
+          setLoading(false);
+          return;
+        }
+        const res = await api.register({
+          role: 'CITIZEN',
+          fullName: fullName.trim(),
+          email: email.trim() || undefined,
+          phone: phone.trim() || undefined,
+          bloodGroup: bloodGroup || undefined,
+          emergencyContact: emergencyContact.trim() || undefined,
+          abhaId: abhaId.trim() || undefined,
+          password,
+        });
+        if (res.token && res.user) {
+          login(res.user, res.token, res.refreshToken);
+          navigate('/sos');
+          return;
+        }
+        setError('Account created. Please sign in.');
+      } else {
+        if (!username.trim()) {
+          setError('Enter an Operator ID / Username (3–50 chars, letters/numbers/_/-).');
+          setLoading(false);
+          return;
+        }
+        if (!termsAccepted) {
+          setError('Confirm operational compliance policy before submitting.');
+          setLoading(false);
+          return;
+        }
+        const res = await api.register({
+          role,
+          username: username.trim(),
+          fullName: fullName.trim(),
+          email: email.trim() || undefined,
+          phone: phone.trim() || undefined,
+          hospitalId: role === 'HOSPITAL' ? selectedUnit?.id : undefined,
+          ambulanceId: role === 'AMBULANCE_DRIVER' ? selectedUnit?.id : undefined,
+          password,
+        });
+        setPendingStaff(res.user);
+      }
     } catch (err: any) {
-      setError(err.message || 'Registration failed. Please review your details and try again.');
+      setError(err.message || 'Registration failed. Review your details and try again.');
     } finally {
       setLoading(false);
     }
@@ -87,301 +170,491 @@ export const RegisterApp: React.FC = () => {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'var(--bg-primary)',
-        padding: '2rem 1rem',
+        backgroundColor: '#0B0E14',
+        padding: '1.5rem 1rem',
       }}
     >
-      <div className="card" style={{ maxWidth: '520px', width: '100%', padding: '2.5rem 2rem' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '1.75rem' }}>
-          <div
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--accent-blue-bg)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '1rem',
-              color: 'var(--accent-blue)',
-            }}
-          >
-            <UserPlus size={28} />
-          </div>
-          <h1
-            style={{
-              fontSize: '1.45rem',
-              fontWeight: 800,
-              fontFamily: 'var(--font-heading)',
-              color: 'var(--text-primary)',
-              textAlign: 'center',
-            }}
-          >
-            Staff Account Registration
-          </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem', textAlign: 'center' }}>
-            Request access credentials for authorized emergency operations personnel
-          </p>
-        </div>
-
-        {/* Security Notice */}
-        <div
-          style={{
-            backgroundColor: 'var(--accent-amber-bg)',
-            border: '1px solid rgba(245, 124, 0, 0.4)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '0.75rem 1rem',
-            marginBottom: '1.5rem',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '0.625rem',
-          }}
-        >
-          <Info size={18} color="var(--accent-amber)" style={{ flexShrink: 0, marginTop: '2px' }} />
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1.4 }}>
-            <strong>Operational Verification Policy:</strong> In accordance with national emergency protocol, all staff
-            registrations are created in a restricted <em>pending approval</em> state. An authorized System Administrator
-            must verify your credentials before operational access is granted.
-          </p>
-        </div>
-
-        {/* Success State */}
-        {submittedUser ? (
-          <div style={{ textAlign: 'center', padding: '1rem 0' }}>
+      <div
+        className="card"
+        style={{
+          maxWidth: '500px',
+          width: '100%',
+          padding: '1.75rem',
+          backgroundColor: '#12161F',
+          border: '1px solid #1E2633',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.15rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
             <div
               style={{
-                width: '64px',
-                height: '64px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--accent-green-bg)',
+                width: '32px',
+                height: '32px',
+                borderRadius: '4px',
+                backgroundColor: 'var(--accent-red)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                margin: '0 auto 1.25rem',
-                color: 'var(--accent-green)',
+                color: '#ffffff',
               }}
             >
-              <CheckCircle size={36} />
+              <Activity size={18} />
             </div>
-            <h2
-              style={{
-                fontSize: '1.25rem',
-                fontWeight: 700,
-                fontFamily: 'var(--font-heading)',
-                marginBottom: '0.5rem',
-                color: 'var(--text-primary)',
-              }}
-            >
-              Registration Request Submitted
+            <div>
+              <div style={{ fontSize: '1.02rem', fontWeight: 800, lineHeight: 1.1 }}>EVAKUATOR</div>
+              <div style={{ fontSize: '0.66rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+                CREATE SECURE ACCOUNT
+              </div>
+            </div>
+          </div>
+          <Link to="/" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+            <ArrowLeft size={13} /> Home
+          </Link>
+        </div>
+
+        {/* Sign In | Create Account Tab Toggle */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '0.25rem',
+            padding: '0.25rem',
+            backgroundColor: '#0B0E14',
+            border: '1px solid #1E2633',
+            borderRadius: '4px',
+            marginBottom: '1rem',
+          }}
+        >
+          <Link
+            to="/login"
+            style={{
+              textAlign: 'center',
+              padding: '0.45rem',
+              fontSize: '0.8rem',
+              fontWeight: 500,
+              borderRadius: '3px',
+              color: 'var(--text-muted)',
+              textDecoration: 'none',
+            }}
+          >
+            Sign In
+          </Link>
+          <div
+            style={{
+              textAlign: 'center',
+              padding: '0.45rem',
+              fontSize: '0.8rem',
+              fontWeight: 700,
+              borderRadius: '3px',
+              backgroundColor: '#1E2633',
+              color: '#F3F4F6',
+            }}
+          >
+            Create Account
+          </div>
+        </div>
+
+        {pendingStaff ? (
+          <div style={{ padding: '0.75rem 0', textAlign: 'center' }}>
+            <CheckCircle size={38} color="var(--accent-green)" style={{ marginBottom: '0.75rem' }} />
+            <h2 style={{ fontSize: '1.12rem', fontWeight: 700, marginBottom: '0.45rem' }}>
+              Staff Registration Pending Approval
             </h2>
-            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '1.5rem' }}>
-              Your account request for username <strong>{submittedUser.username}</strong> ({submittedUser.role}) has been
-              recorded. It is currently under review by system administrators. You will be able to log in once your unit
-              is activated.
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '1.25rem' }}>
+              Operator ID <strong style={{ fontFamily: 'var(--font-mono)' }}>{pendingStaff.username}</strong> ({pendingStaff.role.replace('_', ' ')})
+              has been recorded in restricted pending status. An administrator must verify and activate your account before CAD sign-in.
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <button onClick={() => navigate('/login')} className="btn btn-primary" style={{ width: '100%' }}>
-                Return to Staff Login
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button onClick={() => navigate('/login')} className="btn btn-primary" style={{ flex: 1 }}>
+                Go to Sign In
               </button>
-              <Link to="/" className="btn btn-secondary" style={{ width: '100%' }}>
-                Return to Gateway
+              <Link to="/" className="btn btn-secondary" style={{ flex: 1 }}>
+                Return Home
               </Link>
             </div>
           </div>
         ) : (
-          /* Registration Form */
           <>
-            {error && (
-              <div
+            {/* Account Mode Toggle: Citizen vs EMS Staff */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '1rem' }}>
+              <button
+                type="button"
+                onClick={() => switchMode('CITIZEN')}
                 style={{
-                  backgroundColor: 'var(--accent-red-bg)',
-                  border: '1px solid var(--accent-red)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '0.75rem 1rem',
-                  marginBottom: '1.25rem',
+                  padding: '0.58rem 0.65rem',
+                  borderRadius: '4px',
+                  border: `1px solid ${mode === 'CITIZEN' ? 'var(--accent-blue)' : '#1E2633'}`,
+                  backgroundColor: mode === 'CITIZEN' ? 'var(--accent-blue-bg)' : '#0B0E14',
+                  color: mode === 'CITIZEN' ? '#93C5FD' : 'var(--text-secondary)',
+                  fontSize: '0.78rem',
+                  fontWeight: mode === 'CITIZEN' ? 700 : 500,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.625rem',
+                  justifyContent: 'center',
+                  gap: '0.4rem',
                 }}
               >
-                <AlertTriangle size={18} color="var(--accent-red)" style={{ flexShrink: 0 }} />
-                <span style={{ fontSize: '0.85rem', color: 'var(--accent-red)', fontWeight: 600 }}>{error}</span>
+                <UserPlus size={14} /> Citizen Account
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('STAFF')}
+                style={{
+                  padding: '0.58rem 0.65rem',
+                  borderRadius: '4px',
+                  border: `1px solid ${mode === 'STAFF' ? 'var(--accent-amber)' : '#1E2633'}`,
+                  backgroundColor: mode === 'STAFF' ? 'var(--accent-amber-bg)' : '#0B0E14',
+                  color: mode === 'STAFF' ? '#FCD34D' : 'var(--text-secondary)',
+                  fontSize: '0.78rem',
+                  fontWeight: mode === 'STAFF' ? 700 : 500,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <Shield size={14} /> EMS Staff
+              </button>
+            </div>
+
+            {mode === 'STAFF' && (
+              <div
+                style={{
+                  backgroundColor: 'var(--accent-amber-bg)',
+                  border: '1px solid rgba(245,158,11,0.35)',
+                  borderRadius: '4px',
+                  padding: '0.5rem 0.7rem',
+                  marginBottom: '0.9rem',
+                  fontSize: '0.73rem',
+                  color: '#FCD34D',
+                  lineHeight: 1.4,
+                }}
+              >
+                Staff accounts start in <strong>pending admin approval</strong> status. Admin accounts cannot be self-registered.
               </div>
             )}
 
-            <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {error && (
+              <div
+                role="alert"
+                style={{
+                  backgroundColor: 'var(--accent-red-bg)',
+                  border: '1px solid var(--accent-red)',
+                  borderRadius: '4px',
+                  padding: '0.55rem 0.75rem',
+                  marginBottom: '0.9rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  fontSize: '0.78rem',
+                  color: '#FCA5A5',
+                }}
+              >
+                <AlertTriangle size={15} style={{ flexShrink: 0 }} /> <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" htmlFor="fullName">Full Name</label>
+                <label htmlFor="fullName" className="form-label" style={{ fontSize: '0.75rem' }}>Full Name</label>
                 <input
                   id="fullName"
-                  name="fullName"
                   type="text"
-                  value={formData.fullName}
-                  onChange={handleChange}
-                  placeholder="Officer / Paramedic Name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder={mode === 'CITIZEN' ? 'Your full name' : 'Officer / Clinician name'}
+                  style={{ padding: '0.56rem 0.7rem', fontSize: '0.84rem' }}
                   required
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="username">Username</label>
-                  <input
-                    id="username"
-                    name="username"
-                    type="text"
-                    value={formData.username}
-                    onChange={handleChange}
-                    placeholder="e.g. driver_kumar"
-                    required
-                  />
+              {mode === 'STAFF' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label htmlFor="username" className="form-label" style={{ fontSize: '0.75rem' }}>Operator ID / Username</label>
+                    <input
+                      id="username"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="para_arjun"
+                      style={{ padding: '0.56rem 0.7rem', fontSize: '0.84rem', fontFamily: 'var(--font-mono)' }}
+                      required
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label htmlFor="role" className="form-label" style={{ fontSize: '0.75rem' }}>Operational Role</label>
+                    <select
+                      id="role"
+                      value={role}
+                      onChange={(e) => {
+                        setRole(e.target.value as any);
+                        setUnitQuery('');
+                        setUnitResults([]);
+                        setSelectedUnit(null);
+                      }}
+                      style={{ padding: '0.56rem 0.65rem', fontSize: '0.84rem' }}
+                    >
+                      <option value="PARAMEDIC">Paramedic</option>
+                      <option value="AMBULANCE_DRIVER">Ambulance Driver</option>
+                      <option value="DISPATCHER">108 Dispatcher</option>
+                      <option value="HOSPITAL">Hospital ER</option>
+                    </select>
+                  </div>
                 </div>
+              )}
 
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="role">Requested Role</label>
-                  <select id="role" name="role" value={formData.role} onChange={handleChange} required>
-                    <option value="DISPATCHER">108 Dispatcher</option>
-                    <option value="AMBULANCE_DRIVER">Ambulance Driver</option>
-                    <option value="PARAMEDIC">Paramedic Responder</option>
-                    <option value="HOSPITAL">Hospital ER Staff</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="email">Official Email</label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '0.6rem' }}>
+                <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
+                  <label htmlFor="email" className="form-label" style={{ fontSize: '0.75rem' }}>
+                    {mode === 'CITIZEN' ? 'Email Address' : 'Official Email'}
+                  </label>
                   <input
                     id="email"
-                    name="email"
                     type="email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    placeholder="name@emergency.gov.in"
-                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={mode === 'CITIZEN' ? 'you@example.com' : 'name@ems.gov.in'}
+                    style={{ width: '100%', minWidth: 0, padding: '0.56rem 0.7rem', fontSize: '0.84rem' }}
+                    required={mode === 'STAFF'}
                   />
                 </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="phone">Contact Phone</label>
+                <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
+                  <label htmlFor="phone" className="form-label" style={{ fontSize: '0.75rem' }}>Mobile (+91)</label>
                   <input
                     id="phone"
-                    name="phone"
                     type="tel"
-                    value={formData.phone}
-                    onChange={handleChange}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98765 43210"
-                    required
+                    style={{ width: '100%', minWidth: 0, padding: '0.56rem 0.7rem', fontSize: '0.84rem', fontFamily: 'var(--font-mono)' }}
+                    required={mode === 'STAFF'}
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              {/* Searchable South India Hospital / 108 Ambulance Unit selector */}
+              {mode === 'STAFF' && showUnitPicker && (
                 <div className="form-group" style={{ marginBottom: 0, position: 'relative' }}>
-                  <label className="form-label" htmlFor="password">Password</label>
+                  <label htmlFor="unitSearch" className="form-label" style={{ fontSize: '0.75rem' }}>
+                    {role === 'HOSPITAL'
+                      ? 'Assigned Hospital (Search 20,481 real OSM hospitals)'
+                      : 'Assigned 108 Unit (Search 626 real fleet vehicles)'}
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <Search size={14} color="var(--text-muted)" style={{ position: 'absolute', left: '0.65rem', top: '50%', transform: 'translateY(-50%)' }} />
+                    <input
+                      id="unitSearch"
+                      type="text"
+                      value={unitQuery}
+                      onChange={(e) => handleUnitSearch(e.target.value)}
+                      onFocus={() => unitResults.length > 0 && setShowUnits(true)}
+                      placeholder={role === 'HOSPITAL' ? 'Search Apollo, Gandhi, KIMS...' : 'Search TS-09, KA-01, TN-01...'}
+                      style={{ width: '100%', padding: '0.56rem 0.7rem 0.56rem 2rem', fontSize: '0.82rem' }}
+                      autoComplete="off"
+                    />
+                  </div>
+                  {selectedUnit && (
+                    <div style={{ fontSize: '0.7rem', color: '#6EE7B7', fontFamily: 'var(--font-mono)', marginTop: '0.25rem' }}>
+                      LINKED: {selectedUnit.label}
+                    </div>
+                  )}
+                  {unitLoading && (
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>Searching PostGIS registry...</div>
+                  )}
+                  {showUnits && unitResults.length > 0 && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        right: 0,
+                        zIndex: 50,
+                        backgroundColor: '#12161F',
+                        border: '1px solid #2E3A4D',
+                        borderRadius: '4px',
+                        maxHeight: '185px',
+                        overflowY: 'auto',
+                        marginTop: '0.2rem',
+                        boxShadow: '0 10px 28px rgba(0,0,0,0.65)',
+                      }}
+                    >
+                      {unitResults.map((u) => {
+                        const label = role === 'HOSPITAL'
+                          ? `${u.name}${u.address ? ` — ${u.address}` : ''}`
+                          : `${u.vehicleNumber} (${u.fleetTier})`;
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedUnit({ id: u.id, label });
+                              setUnitQuery(role === 'HOSPITAL' ? u.name : u.vehicleNumber);
+                              setShowUnits(false);
+                            }}
+                            style={{
+                              width: '100%',
+                              textAlign: 'left',
+                              padding: '0.48rem 0.7rem',
+                              borderBottom: '1px solid #1E2633',
+                              fontSize: '0.78rem',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {mode === 'CITIZEN' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr) minmax(0, 1fr)', gap: '0.55rem' }}>
+                  <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
+                    <label htmlFor="bloodGroup" className="form-label" style={{ fontSize: '0.72rem' }}>Blood Group</label>
+                    <select
+                      id="bloodGroup"
+                      value={bloodGroup}
+                      onChange={(e) => setBloodGroup(e.target.value)}
+                      style={{ width: '100%', padding: '0.54rem 0.45rem', fontSize: '0.82rem' }}
+                    >
+                      {BLOOD_GROUPS.map((bg) => (
+                        <option key={bg || 'none'} value={bg}>{bg || 'Optional'}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
+                    <label htmlFor="emergencyContact" className="form-label" style={{ fontSize: '0.72rem' }}>Emergency Contact</label>
+                    <input
+                      id="emergencyContact"
+                      type="text"
+                      value={emergencyContact}
+                      onChange={(e) => setEmergencyContact(e.target.value)}
+                      placeholder="Family phone"
+                      style={{ width: '100%', minWidth: 0, padding: '0.54rem 0.65rem', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
+                    <label htmlFor="abhaId" className="form-label" style={{ fontSize: '0.72rem' }}>ABHA ID</label>
+                    <input
+                      id="abhaId"
+                      type="text"
+                      value={abhaId}
+                      onChange={(e) => setAbhaId(e.target.value)}
+                      placeholder="Optional"
+                      style={{ width: '100%', minWidth: 0, padding: '0.54rem 0.65rem', fontSize: '0.8rem', fontFamily: 'var(--font-mono)' }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '0.6rem' }}>
+                <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
+                  <label htmlFor="password" className="form-label" style={{ fontSize: '0.75rem' }}>Password</label>
                   <div style={{ position: 'relative' }}>
                     <input
                       id="password"
-                      name="password"
                       type={showPassword ? 'text' : 'password'}
-                      value={formData.password}
-                      onChange={handleChange}
-                      placeholder="Min 6 characters"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="8+ chars, letter & number"
+                      style={{ width: '100%', padding: '0.56rem 2rem 0.56rem 0.7rem', fontSize: '0.82rem' }}
+                      autoComplete="new-password"
                       required
-                      style={{ width: '100%', paddingRight: '2.5rem' }}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       style={{
                         position: 'absolute',
-                        right: '0.625rem',
+                        right: '0.55rem',
                         top: '50%',
                         transform: 'translateY(-50%)',
-                        color: 'var(--text-secondary)',
+                        color: 'var(--text-muted)',
                       }}
-                      title={showPassword ? 'Hide password' : 'Show password'}
+                      aria-label="Toggle password visibility"
                     >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                     </button>
                   </div>
+                  {strength.label && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.25rem' }}>
+                      <div style={{ flex: 1, height: '3px', backgroundColor: '#1E2633', borderRadius: '2px', overflow: 'hidden' }}>
+                        <div style={{ width: `${(strength.score / 3) * 100}%`, height: '100%', backgroundColor: strength.color }} />
+                      </div>
+                      <span style={{ fontSize: '0.65rem', fontFamily: 'var(--font-mono)', color: strength.color }}>{strength.label}</span>
+                    </div>
+                  )}
                 </div>
 
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="confirmPassword">Confirm Password</label>
+                <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
+                  <label htmlFor="confirmPassword" className="form-label" style={{ fontSize: '0.75rem' }}>Confirm Password</label>
                   <input
                     id="confirmPassword"
-                    name="confirmPassword"
                     type={showPassword ? 'text' : 'password'}
-                    value={formData.confirmPassword}
-                    onChange={handleChange}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Repeat password"
+                    style={{ width: '100%', minWidth: 0, padding: '0.56rem 0.7rem', fontSize: '0.82rem' }}
+                    autoComplete="new-password"
                     required
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', marginTop: '0.25rem' }}>
-                <input
-                  type="checkbox"
-                  id="termsAccepted"
-                  name="termsAccepted"
-                  checked={formData.termsAccepted}
-                  onChange={handleChange}
-                  style={{ width: 'auto', marginTop: '3px' }}
-                  required
-                />
-                <label htmlFor="termsAccepted" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                  I confirm that I am authorized personnel submitting accurate professional details subject to emergency
-                  audit and verification.
+              {mode === 'STAFF' && (
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem', fontSize: '0.74rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    style={{ width: 'auto', marginTop: '2px' }}
+                    required
+                  />
+                  <span>I verify these EMS credentials are accurate and subject to administrator approval and audit logging.</span>
                 </label>
-              </div>
+              )}
 
               <button
                 type="submit"
-                className="btn btn-primary btn-lg"
+                className="btn btn-primary"
                 disabled={loading}
-                style={{ marginTop: '0.75rem', width: '100%' }}
+                style={{ width: '100%', padding: '0.68rem', fontWeight: 700, marginTop: '0.15rem' }}
               >
-                {loading ? (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Activity size={18} className="spin" /> Submitting Request...
-                  </span>
-                ) : (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    Submit Registration Request <ArrowRight size={16} />
-                  </span>
-                )}
+                {loading
+                  ? 'Creating Account...'
+                  : mode === 'CITIZEN'
+                    ? 'Create Citizen Account'
+                    : 'Submit Staff Access Request'}
               </button>
             </form>
 
             <div
               style={{
-                marginTop: '1.75rem',
-                textAlign: 'center',
-                borderTop: '1px solid var(--border-color)',
-                paddingTop: '1.25rem',
+                marginTop: '1.1rem',
+                paddingTop: '0.85rem',
+                borderTop: '1px solid #1E2633',
                 display: 'flex',
-                flexDirection: 'column',
-                gap: '0.5rem',
+                justifyContent: 'space-between',
+                fontSize: '0.75rem',
+                color: 'var(--text-muted)',
               }}
             >
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0 }}>
-                Already registered or approved?{' '}
-                <Link to="/login" style={{ color: 'var(--accent-blue)', fontWeight: 600 }}>
-                  Sign in here
-                </Link>
-              </p>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
-                Reporting a civilian emergency? No account required.{' '}
-                <Link to="/sos" style={{ color: 'var(--accent-red)', fontWeight: 700 }}>
-                  Launch Public SOS
-                </Link>
-              </p>
+              <Link to="/sos" style={{ color: 'var(--accent-red)', fontWeight: 700 }}>
+                Emergency SOS (No Login)
+              </Link>
+              <Link to="/login" style={{ color: 'var(--accent-blue)' }}>
+                Already have an account?
+              </Link>
             </div>
           </>
         )}
+      </div>
+
+      <div style={{ marginTop: '0.8rem', fontSize: '0.67rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', textAlign: 'center' }}>
+        Citizen medical/ABHA fields are private &amp; strictly isolated behind JWT ownership checks
       </div>
     </div>
   );

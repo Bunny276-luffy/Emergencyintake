@@ -13,7 +13,9 @@ export interface MapMarkerItem {
 export interface MapRouteItem {
   from: [number, number];
   to: [number, number];
+  path?: Array<[number, number]>;
   color?: string;
+  dashed?: boolean;
 }
 
 interface LeafletMapProps {
@@ -79,28 +81,28 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
 
     const bounds: L.LatLngBounds = L.latLngBounds([]);
 
-    // Custom Emoji HTML Marker Icons
+    // Custom Tactical CAD HTML Marker Icons
     const createCustomIcon = (type: 'INCIDENT' | 'AMBULANCE' | 'HOSPITAL') => {
-      let iconHtml = '📍';
-      let bgColor = 'rgba(239, 68, 68, 0.2)';
-      let borderColor = '#ef4444';
+      let label = 'SOS';
+      let bgColor = '#7F1D1D';
+      let borderColor = '#EF4444';
 
       if (type === 'AMBULANCE') {
-        iconHtml = '🚑';
-        bgColor = 'rgba(59, 130, 246, 0.2)';
-        borderColor = '#3b82f6';
+        label = 'AMB';
+        bgColor = '#1E3A8A';
+        borderColor = '#3B82F6';
       } else if (type === 'HOSPITAL') {
-        iconHtml = '🏥';
-        bgColor = 'rgba(16, 185, 129, 0.2)';
-        borderColor = '#10b981';
+        label = 'ER';
+        bgColor = '#064E3B';
+        borderColor = '#10B981';
       }
 
       return L.divIcon({
         className: 'custom-leaflet-marker',
-        html: `<div style="background-color: ${bgColor}; border: 2px solid ${borderColor}; border-radius: 50%; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 17px; box-shadow: 0 4px 10px rgba(0,0,0,0.35);">${iconHtml}</div>`,
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
-        popupAnchor: [0, -17],
+        html: `<div style="background-color: ${bgColor}; border: 1.5px solid ${borderColor}; border-radius: 4px; padding: 2px 6px; min-width: 34px; height: 24px; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #F8FAFC; box-shadow: 0 2px 6px rgba(0,0,0,0.45);">${label}</div>`,
+        iconSize: [36, 24],
+        iconAnchor: [18, 12],
+        popupAnchor: [0, -14],
       });
     };
 
@@ -124,18 +126,23 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       }
     });
 
-    // Add Routes / Polylines
+    // Add Routes / Polylines (supports full multi-point OSRM/interpolated paths)
     routes.forEach((r) => {
-      if (r.from && r.to && r.from.length === 2 && r.to.length === 2) {
-        const polyline = L.polyline([r.from, r.to], {
+      const coords: Array<[number, number]> =
+        Array.isArray(r.path) && r.path.length >= 2
+          ? r.path
+          : r.from && r.to && r.from.length === 2 && r.to.length === 2
+            ? [r.from, r.to]
+            : [];
+      if (coords.length >= 2) {
+        const polyline = L.polyline(coords, {
           color: r.color || '#3b82f6',
           weight: 4,
-          opacity: 0.85,
-          dashArray: '8, 8',
+          opacity: 0.9,
+          dashArray: r.dashed === false ? undefined : '8, 6',
         });
         polyline.addTo(layerGroup);
-        bounds.extend(r.from);
-        bounds.extend(r.to);
+        coords.forEach((pt) => bounds.extend(pt));
       }
     });
 
@@ -181,10 +188,10 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
             zIndex: 400,
           }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>📍 Incident</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>🚑 Ambulance</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>🏥 Hospital</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: 'var(--accent-blue)' }}>── Route</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: '#EF4444', display: 'inline-block' }} /> Incident</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: '#3B82F6', display: 'inline-block' }} /> Ambulance</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: '#10B981', display: 'inline-block' }} /> Hospital</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--accent-blue)' }}>── Route</span>
         </div>
       )}
     </div>

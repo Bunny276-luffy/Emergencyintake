@@ -41,7 +41,10 @@ export class WebSocketManager {
         return next(new Error('Authentication error: Token required'));
       }
       try {
-        const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string };
+        const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string; typ?: string };
+        if (decoded.typ === 'refresh') {
+          return next(new Error('Authentication error: Refresh token cannot open WebSocket'));
+        }
         socket.user = decoded;
         next();
       } catch (err) {
@@ -78,12 +81,7 @@ export class WebSocketManager {
 
       socket.on('join_paramedic_room', async (data?: { incidentId?: string }) => {
         if (socket.user?.role === 'ADMIN' || socket.user?.role === 'DISPATCHER' || socket.user?.role === 'PARAMEDIC') {
-          // Broad paramedic team room
-          socket.join('paramedic-team-room');
-          logger.info(`[WEBSOCKET_ROOM] Client ${socket.id} joined 'paramedic-team-room'`);
-          socket.emit('room_joined', { room: 'paramedic-team-room' });
-
-          // Specific incident room
+          // Specific incident room only (no broad team room)
           if (data?.incidentId) {
             const canAccess = await AuthorizationService.canAccessIncident(socket.user, data.incidentId);
             if (canAccess) {
@@ -165,6 +163,27 @@ export class WebSocketManager {
     const ambRoom = `ambulance-room:${data.ambulanceId}`;
     const paramRoom = `paramedic-room:${data.incidentId}`;
     this.io.to(ambRoom).to('dispatcher-room').to('admin-room').to(paramRoom).emit('AMBULANCE_ASSIGNED', data);
+  }
+
+  public broadcastAmbulanceAlert(data: {
+    alertId: string;
+    incidentId: string;
+    ambulanceId: string;
+    vehicleNumber: string;
+    hospitalId?: string;
+    hospitalName?: string;
+    message: string;
+    distanceKm?: number;
+    etaMinutes?: number;
+    sentAt: string;
+  }): void {
+    if (!this.io) return;
+    const ambRoom = `ambulance-room:${data.ambulanceId}`;
+    this.io
+      .to(ambRoom)
+      .to('dispatcher-room')
+      .to('admin-room')
+      .emit('AMBULANCE_ALERT_DISPATCHED', data);
   }
 
   public broadcastAmbulanceLocation(data: {
@@ -272,6 +291,34 @@ export class WebSocketManager {
       emitter = emitter.to(`paramedic-room:${data.incidentId}`);
     }
     emitter.emit('AUTOMATIC_DISPATCH_EXECUTED', data);
+  }
+
+  public broadcastBedHoldUpdated(data: { hospitalId: string; [k: string]: any }): void {
+    if (!this.io) return;
+    const hospRoom = `hospital-room:${data.hospitalId}`;
+    this.io.to(hospRoom).to('dispatcher-room').to('admin-room').emit('bed_hold_updated', data);
+  }
+
+  public broadcastGreenCorridorAlert(data: { incidentId: string; ambulanceId: string }): void {
+    if (!this.io) return;
+    const ambRoom = `ambulance-room:${data.ambulanceId}`;
+    const paramRoom = `paramedic-room:${data.incidentId}`;
+    this.io.to(ambRoom).to(paramRoom).to('dispatcher-room').to('admin-room').emit('green_corridor_alert', data);
+  }
+
+  public broadcastPreAuthUpdated(data: { incidentId: string; [k: string]: any }): void {
+    if (!this.io) return;
+    const paramRoom = `paramedic-room:${data.incidentId}`;
+    this.io.to(paramRoom).to('dispatcher-room').to('admin-room').emit('preauth_updated', data);
+  }
+
+  public broadcastSbarVerified(data: { packetId: string; incidentId?: string }): void {
+    if (!this.io) return;
+    let emitter = this.io.to('dispatcher-room').to('admin-room');
+    if (data.incidentId) {
+      emitter = emitter.to(`paramedic-room:${data.incidentId}`);
+    }
+    emitter.emit('sbar_verified', data);
   }
 }
 

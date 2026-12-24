@@ -117,6 +117,7 @@ export const completeAdmission = async (req: AuthenticatedRequest, res: Response
 
 export const generateHospitalPreArrivalSummaryAI = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { hospitalId, incidentId } = req.params;
+  if (!(await verifyAccess(req, hospitalId, res))) return;
   
   // Verify the hospital has access to THIS specific incident
   const hasIncidentAccess = await AuthorizationService.canAccessIncident(req.user!, incidentId);

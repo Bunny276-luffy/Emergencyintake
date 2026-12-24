@@ -3,7 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import type { EmergencyIncident, ParamedicReport, Patient, TriageLevel } from '../types';
 import { api } from '../services/api';
 import { socketService } from '../services/socket';
-import { Activity, Stethoscope, Mic, Cpu, Send, CheckCircle2, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { offlineQueue } from '../services/offlineQueue';
+import { VoiceCaptureManager, type VoiceCaptureStatus, type SpeechLang } from '../utils/speechCapture';
+import { Activity, Stethoscope, Mic, MicOff, Cpu, Send, CheckCircle2, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 
 export const ParamedicTeamApp: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -25,15 +27,39 @@ export const ParamedicTeamApp: React.FC = () => {
   const [gcs, setGcs] = useState('15');
   const [audioUrl, setAudioUrl] = useState('');
   
-  const [isRecording, setIsRecording] = useState(false);
-  const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
-  const audioChunksRef = React.useRef<Blob[]>([]);
-  const speechRecognitionRef = React.useRef<any>(null);
+  const [voiceLang, setVoiceLang] = useState<SpeechLang>('en-IN');
+  const [voiceStatus, setVoiceStatus] = useState<VoiceCaptureStatus>('idle');
+  const [voiceMessage, setVoiceMessage] = useState<string | null>(null);
+  const [interimText, setInterimText] = useState('');
+  const [micLevel, setMicLevel] = useState(0);
+  const voiceMgrRef = React.useRef<VoiceCaptureManager | null>(null);
+  const summaryRef = React.useRef('');
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiResult, setAiResult] = useState<any>(null);
+  const [scoreLoading, setScoreLoading] = useState(false);
+  const [clinicalScore, setClinicalScore] = useState<any>(null);
+  const [preauthScheme, setPreauthScheme] = useState<'PM_RAHAT' | 'AAROGYASRI' | 'ABHA'>('PM_RAHAT');
+  const [preauthResult, setPreauthResult] = useState<any>(null);
+  const [sbarResult, setSbarResult] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const isRecording = voiceStatus === 'listening' || voiceStatus === 'fallback-recording' || voiceStatus === 'requesting-mic';
+
+  useEffect(() => {
+    summaryRef.current = conditionSummary;
+  }, [conditionSummary]);
+
+  useEffect(() => {
+    offlineQueue.pendingCount().then(setPendingOfflineCount).catch(() => {});
+    const unsub = offlineQueue.onChange(() => {
+      offlineQueue.pendingCount().then(setPendingOfflineCount).catch(() => {});
+    });
+    return () => {
+      unsub();
+      voiceMgrRef.current?.stop();
+    };
+  }, []);
 
   // Sync URL search params
   useEffect(() => {
@@ -79,12 +105,12 @@ export const ParamedicTeamApp: React.FC = () => {
       const activeList = await api.listActiveIncidents();
       setActiveIncidents(activeList);
 
-      // If no incident is currently selected/specified in URL, auto-load the most recent active emergency
+      // Auto-load the active incident assigned to PARAMEDIC_UNIT_1 when none is in URL
       if (!paramIncidentId && !incidentId && activeList.length > 0) {
-        const topActive = activeList[0];
-        setIncidentId(topActive.id);
-        setSearchParams({ incidentId: topActive.id });
-        await fetchIncidentClinicalData(topActive.id);
+        const assigned = activeList.find((i: any) => i.assignedParamedicId === 'PARAMEDIC_UNIT_1') || activeList[0];
+        setIncidentId(assigned.id);
+        setSearchParams({ incidentId: assigned.id });
+        await fetchIncidentClinicalData(assigned.id);
       }
     } catch (err: any) {
       console.warn('[PARAMEDIC_DISCOVERY] Could not auto-discover active incident:', err.message);
@@ -168,67 +194,48 @@ export const ParamedicTeamApp: React.FC = () => {
   }, [incidentId, fetchIncidentClinicalData, discoverActiveIncident]);
 
   const toggleRecording = async () => {
-    if (isRecording) {
-      if (mediaRecorderRef.current) {
-        mediaRecorderRef.current.stop();
-        mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
-      }
-      if (speechRecognitionRef.current) {
-        speechRecognitionRef.current.stop();
-      }
-      setIsRecording(false);
-    } else {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaRecorderRef.current = new MediaRecorder(stream);
-        audioChunksRef.current = [];
-
-        mediaRecorderRef.current.ondataavailable = (e) => {
-          if (e.data.size > 0) audioChunksRef.current.push(e.data);
-        };
-
-        mediaRecorderRef.current.onstop = () => {
-          const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
-          const url = URL.createObjectURL(audioBlob);
-          setAudioUrl(url);
-        };
-
-        mediaRecorderRef.current.start();
-        setIsRecording(true);
-
-        // Speech Recognition API
-        const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-        if (SpeechRecognition) {
-          speechRecognitionRef.current = new SpeechRecognition();
-          speechRecognitionRef.current.continuous = true;
-          speechRecognitionRef.current.interimResults = true;
-          
-          let finalTranscript = conditionSummary;
-          
-          speechRecognitionRef.current.onresult = (event: any) => {
-            let interimTranscript = '';
-            let newFinal = '';
-            for (let i = event.resultIndex; i < event.results.length; ++i) {
-              if (event.results[i].isFinal) {
-                newFinal += event.results[i][0].transcript;
-              } else {
-                interimTranscript += event.results[i][0].transcript;
-              }
-            }
-            if (newFinal) {
-              finalTranscript += (finalTranscript ? ' ' : '') + newFinal;
-              setConditionSummary(finalTranscript);
-            } else if (interimTranscript) {
-              setConditionSummary(finalTranscript + (finalTranscript ? ' ' : '') + interimTranscript);
-            }
-          };
-          
-          speechRecognitionRef.current.start();
-        }
-      } catch (err: any) {
-        setError('Microphone access denied or not available.');
-      }
+    if (!voiceMgrRef.current) {
+      voiceMgrRef.current = new VoiceCaptureManager();
     }
+    if (isRecording) {
+      voiceMgrRef.current.stop();
+      setVoiceStatus('stopped');
+      setVoiceMessage(null);
+      setInterimText('');
+      setMicLevel(0);
+      return;
+    }
+
+    setError(null);
+    setVoiceMessage(null);
+    setInterimText('');
+
+    await voiceMgrRef.current.start(voiceLang, {
+      onStatus: (status, msg) => {
+        setVoiceStatus(status);
+        setVoiceMessage(msg || null);
+      },
+      onLevel: (lvl) => setMicLevel(lvl),
+      onInterim: (text) => setInterimText(text),
+      onFinal: async (chunk) => {
+        const current = summaryRef.current.trim();
+        const next = current ? `${current} ${chunk}` : chunk;
+        summaryRef.current = next;
+        setConditionSummary(next);
+        try {
+          const shortLang = voiceLang.split('-')[0];
+          const parsed = await api.triageVoice({ transcript: chunk, lang: shortLang });
+          if (parsed?.vitals?.systolic_bp) setBpSystolic(String(parsed.vitals.systolic_bp));
+          if (parsed?.vitals?.diastolic_bp) setBpDiastolic(String(parsed.vitals.diastolic_bp));
+          if (parsed?.vitals?.spo2) setSpo2(String(parsed.vitals.spo2));
+          if (parsed?.vitals?.heart_rate) setHeartRate(String(parsed.vitals.heart_rate));
+        } catch {
+          // Keep dictation responsive even if voice NLP endpoint is unreachable
+        }
+      },
+      onAudioReady: (url) => setAudioUrl(url),
+      onError: (_code, msg) => setVoiceMessage(msg),
+    });
   };
 
   const handleSubmitReport = async (e: React.FormEvent) => {
@@ -239,50 +246,88 @@ export const ParamedicTeamApp: React.FC = () => {
     }
     setError(null);
     setSuccessMsg(null);
-    try {
-      const createdReport = await api.submitClinicalReport({
-        incidentId,
-        patientConditionSummary: conditionSummary,
-        triageLevel,
-        vitals: {
-          heartRate: parseInt(heartRate, 10),
-          bloodPressureSystolic: parseInt(bpSystolic, 10),
-          bloodPressureDiastolic: parseInt(bpDiastolic, 10),
-          oxygenSaturation: parseInt(spo2, 10),
-          glasgowComaScale: parseInt(gcs, 10),
-          recordedAt: new Date().toISOString(),
-        },
-        voiceReportAudioUrl: audioUrl,
-      });
+    const reportPayload = {
+      incidentId,
+      patientConditionSummary: conditionSummary,
+      triageLevel,
+      vitals: {
+        heartRate: parseInt(heartRate, 10),
+        bloodPressureSystolic: parseInt(bpSystolic, 10),
+        bloodPressureDiastolic: parseInt(bpDiastolic, 10),
+        oxygenSaturation: parseInt(spo2, 10),
+        glasgowComaScale: parseInt(gcs, 10),
+        recordedAt: new Date().toISOString(),
+      },
+      voiceReportAudioUrl: audioUrl,
+    };
 
+    try {
+      const createdReport = await api.submitClinicalReport(reportPayload);
       setReport(createdReport);
-      setSuccessMsg('Clinical report and patient vitals transmitted to Emergency AI Core and Destination ER');
+      setSuccessMsg('Clinical report and vitals transmitted to EVAKUATOR Core and Destination ER.');
+    } catch (err: any) {
+      await offlineQueue.enqueue('/paramedic/report', 'POST', reportPayload);
+      setError(`${err.message} — queued safely in IndexedDB outbox for auto-replay.`);
+    }
+  };
+
+  const handleComputeNews2 = async () => {
+    if (!incidentId) return;
+    setScoreLoading(true);
+    setError(null);
+    try {
+      const res = await api.clinicalScore({
+        incidentId,
+        heartRate: parseInt(heartRate, 10) || 80,
+        respiratoryRate: 20,
+        spo2: parseInt(spo2, 10) || 98,
+        systolicBp: parseInt(bpSystolic, 10) || 120,
+        diastolicBp: parseInt(bpDiastolic, 10) || 80,
+        temperatureCelsius: 37.0,
+        gcs: parseInt(gcs, 10) || 15,
+        source: 'PARAMEDIC',
+      });
+      setClinicalScore(res);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setScoreLoading(false);
+    }
+  };
+
+  const handleRunPreAuth = async () => {
+    if (!incidentId) return;
+    setError(null);
+    try {
+      const res = await api.preauth({ type: preauthScheme, incidentId, amount: 150000 });
+      setPreauthResult(res);
     } catch (err: any) {
       setError(err.message);
     }
   };
 
-  const handleAIStructuring = async () => {
-    setAiLoading(true);
-    setAiResult(null);
+  const handleCreateSbar = async () => {
+    if (!incidentId) return;
+    setError(null);
     try {
-      const res = await api.structureVoiceReportAI(audioUrl, conditionSummary);
-      setAiResult(res);
+      const summary = conditionSummary.trim() || `HR ${heartRate}, SpO2 ${spo2}%, BP ${bpSystolic}/${bpDiastolic}, GCS ${gcs}`;
+      const res = await api.sbarCreate({ incidentId, content: summary });
+      setSbarResult(res);
     } catch (err: any) {
       setError(err.message);
-    } finally {
-      setAiLoading(false);
     }
   };
 
   return (
-    <div className="app-view" style={{ padding: '1.5rem 1rem' }}>
-      <div className="app-title-bar">
+    <div className="app-view" style={{ padding: '1.25rem 1rem' }}>
+      <div className="app-title-bar" style={{ marginBottom: '1rem', paddingBottom: '0.875rem' }}>
         <div className="app-title-info">
-          <h1>
-            <Stethoscope style={{ color: 'var(--accent-purple)' }} size={28} /> Paramedic Team Workspace
+          <h1 style={{ fontSize: '1.35rem' }}>
+            <Stethoscope style={{ color: 'var(--accent-purple)' }} size={22} /> Paramedic Clinical Console
           </h1>
-          <p>On-scene clinical assessment, vitals telemetry & voice report AI structuring</p>
+          <p style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+            NEWS2 + Shock Index Floor · PM RAHAT Pre-Auth · SHA-256 SBAR Handoff
+          </p>
         </div>
         <div style={{ display: 'flex', gap: '0.625rem', alignItems: 'center', flexWrap: 'wrap' }}>
           {activeIncidents.length > 0 && (
@@ -308,9 +353,19 @@ export const ParamedicTeamApp: React.FC = () => {
             type="text"
             value={incidentId}
             onChange={(e) => setIncidentId(e.target.value)}
-            placeholder="Incident ID (e.g. INC-101)"
-            style={{ width: '180px', fontWeight: '700' }}
+            placeholder="Incident ID (e.g. INC-...)"
+            style={{ width: '225px', fontWeight: '700', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', padding: '0.45rem 0.65rem' }}
           />
+          {pendingOfflineCount > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => offlineQueue.replay()}
+              style={{ fontSize: '0.72rem', padding: '0.4rem 0.65rem', whiteSpace: 'nowrap' }}
+            >
+              Sync Queued ({pendingOfflineCount})
+            </button>
+          )}
           <button className="btn btn-primary" onClick={() => fetchIncidentClinicalData(incidentId)} disabled={loading}>
             {loading ? <Loader2 size={16} className="spin" /> : 'Load Incident'}
           </button>
@@ -428,55 +483,61 @@ export const ParamedicTeamApp: React.FC = () => {
               )}
             </div>
 
-            {/* Gemini AI Clinical Assistant */}
-            <div className="card" style={{ borderLeft: '4px solid var(--accent-purple)' }}>
-              <div className="card-title" style={{ color: 'var(--accent-purple)' }}>
-                <Cpu size={20} /> Gemini AI Voice Clinical Gateway
+            {/* Deterministic Clinical Safety, Pre-Auth & SHA-256 SBAR */}
+            <div className="card" style={{ borderLeft: '3px solid var(--accent-purple)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div className="card-title" style={{ marginBottom: 0, color: '#C4B5FD' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <Cpu size={17} /> Deterministic Clinical & Handoff Tools
+                </span>
+                <span className="badge badge-gray" style={{ fontSize: '0.6rem' }}>LOCAL ENGINE</span>
               </div>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: '1.4' }}>
-                Automated clinical report structuring from paramedic observations & voice telemetry.
-              </p>
 
-              <button className="btn btn-secondary" onClick={handleAIStructuring} disabled={aiLoading} style={{ width: '100%', borderColor: 'var(--accent-purple)', color: 'var(--accent-purple)', fontWeight: '700' }}>
-                {aiLoading ? <Loader2 size={16} className="spin" /> : <Mic size={16} />}
-                {aiLoading ? 'ANALYZING VOICE CLINICAL TELEMETRY...' : 'RUN GEMINI CLINICAL STRUCTURING'}
-              </button>
-
-              {aiResult && (
-                <div style={{ marginTop: '1rem', padding: '1rem', backgroundColor: 'var(--bg-primary)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', fontSize: '0.85rem' }}>
-                  <div style={{ fontWeight: '700', color: aiResult.status === 'SUCCESS' ? 'var(--accent-purple)' : 'var(--accent-red)' }}>
-                    AI Status: {aiResult.status} ({aiResult.message})
-                  </div>
-                  {aiResult.status !== 'SUCCESS' && (
-                    <div style={{ marginTop: '0.75rem', color: 'var(--accent-red)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <AlertTriangle size={16} />
-                      <strong>AI assistance unavailable. Continue with manual clinical assessment.</strong>
-                    </div>
-                  )}
-                  {aiResult.structuredReport && (
-                    <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
-                      <div><strong style={{ color: 'var(--text-secondary)' }}>Primary Condition:</strong> <span style={{ fontWeight: '600' }}>{aiResult.structuredReport.primaryCondition}</span></div>
-                      <div><strong style={{ color: 'var(--text-secondary)' }}>Suggested Triage:</strong> <span className="badge badge-red">{aiResult.structuredReport.triageLevelSuggestion}</span></div>
-                      <div><strong style={{ color: 'var(--text-secondary)' }}>Summary:</strong> {aiResult.structuredReport.summary}</div>
-                      
-                      {aiResult.structuredReport.recommendedSpecialties && aiResult.structuredReport.recommendedSpecialties.length > 0 && (
-                        <div><strong style={{ color: 'var(--text-secondary)' }}>Recommended Specialties:</strong> {aiResult.structuredReport.recommendedSpecialties.join(', ')}</div>
-                      )}
-                      
-                      {aiResult.structuredReport.preArrivalPrepInstructions && aiResult.structuredReport.preArrivalPrepInstructions.length > 0 && (
-                        <div>
-                          <strong style={{ color: 'var(--text-secondary)' }}>Pre-Arrival Prep:</strong>
-                          <ul style={{ margin: '0.25rem 0 0 1.25rem', padding: 0 }}>
-                            {aiResult.structuredReport.preArrivalPrepInstructions.map((instruction: string, i: number) => (
-                              <li key={i}>{instruction}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  )}
+              {/* NEWS2 + Shock Index */}
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <button type="button" className="btn btn-secondary" onClick={handleComputeNews2} disabled={scoreLoading} style={{ flex: 1, fontSize: '0.78rem', padding: '0.45rem 0.7rem' }}>
+                  {scoreLoading ? <Loader2 size={14} className="spin" /> : <Activity size={14} />}
+                  Compute NEWS2 + Shock Index Floor
+                </button>
+              </div>
+              {clinicalScore && (
+                <div style={{ padding: '0.55rem 0.7rem', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
+                  <span className={`badge badge-${clinicalScore.critical ? 'red' : clinicalScore.alsRequired ? 'amber' : 'green'}`}>
+                    {clinicalScore.floorTier}
+                  </span>
+                  <span>NEWS2: <strong>{clinicalScore.news2}</strong></span>
+                  <span>SI: <strong>{Number(clinicalScore.shockIndex).toFixed(2)}</strong></span>
+                  <span>{clinicalScore.mlReachable ? clinicalScore.modelVersion : 'LOCAL_FLOOR'}</span>
                 </div>
               )}
+
+              {/* PM RAHAT / Aarogyasri / ABHA Pre-Auth */}
+              <div style={{ display: 'flex', gap: '0.45rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.7rem' }}>
+                <select value={preauthScheme} onChange={(e) => setPreauthScheme(e.target.value as any)} style={{ flex: 1, padding: '0.4rem 0.55rem', fontSize: '0.78rem' }}>
+                  <option value="PM_RAHAT">PM RAHAT (INR 1.5L Trauma)</option>
+                  <option value="AAROGYASRI">Aarogyasri</option>
+                  <option value="ABHA">ABHA Emergency Profile</option>
+                </select>
+                <button type="button" className="btn btn-secondary" onClick={handleRunPreAuth} style={{ fontSize: '0.78rem', padding: '0.4rem 0.75rem', whiteSpace: 'nowrap' }}>
+                  Pre-Auth
+                </button>
+              </div>
+              {preauthResult && (
+                <div style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: '#6EE7B7' }}>
+                  {preauthResult.referenceId} · {preauthResult.status} · Checklist: {(preauthResult.erPrepChecklist || []).join(', ')}
+                </div>
+              )}
+
+              {/* SHA-256 SBAR */}
+              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.7rem', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={handleCreateSbar} style={{ fontSize: '0.78rem', padding: '0.45rem 0.7rem' }}>
+                  Sign SHA-256 SBAR Handoff Packet
+                </button>
+                {sbarResult && (
+                  <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                    {sbarResult.id} · SHA-256: <span style={{ color: '#93C5FD' }}>{String(sbarResult.sha256 || '').slice(0, 24)}...</span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -487,10 +548,10 @@ export const ParamedicTeamApp: React.FC = () => {
               <div className="form-group" style={{ marginBottom: '1.25rem' }}>
                 <label className="form-label" style={{ fontWeight: '700' }}>Triage Priority Level</label>
                 <select value={triageLevel} onChange={(e) => setTriageLevel(e.target.value as TriageLevel)} style={{ fontWeight: '700' }}>
-                  <option value="IMMEDIATE_RED">🟥 RED - Immediate Life Threat</option>
-                  <option value="URGENT_YELLOW">🟨 YELLOW - Urgent Care Required</option>
-                  <option value="DELAYED_GREEN">🟩 GREEN - Delayed Non-Urgent</option>
-                  <option value="EXPECTANT_BLACK">⬛ BLACK - Expectant / Deceased</option>
+                  <option value="IMMEDIATE_RED">RED - Immediate Life Threat</option>
+                  <option value="URGENT_YELLOW">YELLOW - Urgent Care Required</option>
+                  <option value="DELAYED_GREEN">GREEN - Delayed Non-Urgent</option>
+                  <option value="EXPECTANT_BLACK">BLACK - Expectant / Deceased</option>
                 </select>
               </div>
 
@@ -531,14 +592,34 @@ export const ParamedicTeamApp: React.FC = () => {
                 </div>
               </div>
 
-              <div className="form-group" style={{ marginBottom: '1.5rem' }}>
-                <label className="form-label">Voice Report Audio URL</label>
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                  <label className="form-label" style={{ marginBottom: 0 }}>Voice Dictation & Audio Clip</label>
+                  <select value={voiceLang} onChange={(e) => setVoiceLang(e.target.value as SpeechLang)} style={{ padding: '0.22rem 0.45rem', fontSize: '0.72rem' }}>
+                    <option value="en-IN">English (en-IN)</option>
+                    <option value="te-IN">తెలుగు (te-IN)</option>
+                    <option value="hi-IN">हिन्दी (hi-IN)</option>
+                  </select>
+                </div>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <input type="text" value={audioUrl} onChange={(e) => setAudioUrl(e.target.value)} style={{ flex: 1 }} />
-                  <button type="button" className={`btn ${isRecording ? 'btn-danger' : 'btn-secondary'}`} onClick={toggleRecording}>
-                    <Mic size={16} /> {isRecording ? 'Stop Recording' : 'Record'}
+                  <input type="text" value={audioUrl} onChange={(e) => setAudioUrl(e.target.value)} placeholder="Local recording URL (auto-populated)" style={{ flex: 1, fontSize: '0.8rem', fontFamily: 'var(--font-mono)' }} />
+                  <button type="button" className={`btn ${isRecording ? 'btn-danger' : 'btn-secondary'}`} onClick={toggleRecording} style={{ whiteSpace: 'nowrap' }}>
+                    {isRecording ? <MicOff size={15} /> : <Mic size={15} />}
+                    {isRecording ? 'Stop' : 'Speak'}
                   </button>
                 </div>
+                {(isRecording || voiceMessage) && (
+                  <div style={{ marginTop: '0.4rem', padding: '0.45rem 0.65rem', borderRadius: '4px', border: '1px solid var(--accent-blue)', backgroundColor: 'var(--accent-blue-bg)', fontSize: '0.72rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                        {isRecording && <span className="pulse-dot" style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#EF4444', display: 'inline-block' }} />}
+                        {voiceStatus === 'listening' ? `Listening... (${voiceLang})` : voiceStatus === 'fallback-recording' ? 'Local audio capture active' : voiceMessage}
+                      </span>
+                      {isRecording && <span style={{ fontFamily: 'var(--font-mono)' }}>MIC {micLevel}%</span>}
+                    </div>
+                    {interimText && <div style={{ marginTop: '0.25rem', fontFamily: 'var(--font-mono)', color: '#93C5FD' }}>Live: "{interimText}"</div>}
+                  </div>
+                )}
               </div>
 
               <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%', fontWeight: '700' }}>

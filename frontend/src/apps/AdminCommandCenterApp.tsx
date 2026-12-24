@@ -219,16 +219,18 @@ export const AdminCommandCenterApp: React.FC = () => {
   return (
     <div className="app-view" style={{ padding: '1.5rem 1rem' }}>
       {/* Title Bar */}
-      <div className="app-title-bar">
+      <div className="app-title-bar" style={{ marginBottom: '1rem', paddingBottom: '0.875rem' }}>
         <div className="app-title-info">
-          <h1>
-            <ShieldAlert style={{ color: 'var(--accent-amber)' }} size={28} /> Admin Command Center Monitoring
+          <h1 style={{ fontSize: '1.35rem' }}>
+            <ShieldAlert style={{ color: 'var(--accent-amber)' }} size={22} /> Admin Operations & Telemetry
           </h1>
-          <p>Global infrastructure health, staff access authorization & operational governance</p>
+          <p style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+            Internal Deterministic Engine Health · RBAC Directory · Audit Log Stream
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-          <button className="btn btn-secondary" onClick={fetchAdminData} disabled={loading}>
-            <RefreshCw size={16} className={loading ? 'spin' : ''} /> Sync Diagnostics
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+          <button className="btn btn-secondary" onClick={fetchAdminData} disabled={loading} style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
           </button>
         </div>
       </div>
@@ -327,7 +329,7 @@ export const AdminCommandCenterApp: React.FC = () => {
               <div className="card" style={{ padding: '1rem', textAlign: 'center' }}>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>TOTAL AVAILABLE ER BEDS</div>
                 <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--accent-green)' }}>
-                  {stats.totalEmergencyBeds ?? 0}
+                  {stats.availableEmergencyBeds ?? stats.totalEmergencyBeds ?? 0}
                 </div>
               </div>
             </div>
@@ -372,16 +374,18 @@ export const AdminCommandCenterApp: React.FC = () => {
                           color: 'var(--text-primary)',
                         }}
                       >
-                        {name}
+                        {name === 'aiService' ? 'Optional External LLM' : name}
                       </strong>
                       <span
-                        className={`badge badge-${comp.status === 'HEALTHY' ? 'green' : comp.status === 'NOT_CONFIGURED' ? 'amber' : 'red'}`}
+                        className={`badge badge-${comp.status === 'HEALTHY' ? 'green' : comp.status === 'NOT_CONFIGURED' ? 'gray' : 'red'}`}
                       >
-                        {comp.status}
+                        {comp.status === 'NOT_CONFIGURED' ? 'OPTIONAL OFF' : comp.status}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
-                      {comp.message}
+                      {name === 'aiService' && comp.status === 'NOT_CONFIGURED'
+                        ? 'Disabled by design. Core triage, CV vision, NLP, dedup & routing run on internal deterministic engines.'
+                        : comp.message}
                     </div>
                   </div>
                 ))}
@@ -768,7 +772,7 @@ export const AdminCommandCenterApp: React.FC = () => {
                           )}
                         </td>
                         <td style={{ padding: '0.85rem 0.5rem' }}>
-                          <div style={{ color: 'var(--text-secondary)' }}>{u.email || '&mdash;'}</div>
+                          <div style={{ color: 'var(--text-secondary)' }}>{u.email || '—'}</div>
                           {u.phone && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{u.phone}</div>}
                         </td>
                         <td style={{ padding: '0.85rem 0.5rem' }}>

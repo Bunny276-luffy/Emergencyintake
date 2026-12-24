@@ -34,3 +34,11 @@ Thumbs.db
 !.env.example
 .pytest_cache/
 coverage/
+uploads/
+tmp/
+*.sqlite
+*.db
+
+# Keep showcase screenshots tracked
+!docs/screenshots/
+!docs/screenshots/*.png

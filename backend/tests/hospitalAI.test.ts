@@ -32,6 +32,7 @@ describe('Hospital AI Pre-Arrival Summary Tests', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    (AuthorizationService.canAccessHospital as jest.Mock).mockResolvedValue(true);
   });
 
   it('1. authorized hospital can request summary', async () => {
@@ -56,6 +57,7 @@ describe('Hospital AI Pre-Arrival Summary Tests', () => {
   });
 
   it('2. hospital cannot access another hospital\'s incident', async () => {
+    (AuthorizationService.canAccessHospital as jest.Mock).mockResolvedValue(false);
     (AuthorizationService.canAccessIncident as jest.Mock).mockResolvedValue(false);
 
     const res = await request(app)

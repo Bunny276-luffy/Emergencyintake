@@ -6,3 +6,6 @@ export * from './AmbulanceService';
 export * from './ParamedicService';
 export * from './HospitalService';
 export * from './DispatchService';
+export * from './SBARHandoffService';
+export * from './PreAuthService';
+export * from './OfflineSyncService';

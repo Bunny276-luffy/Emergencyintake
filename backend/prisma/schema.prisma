@@ -10,6 +10,7 @@ datasource db {
 }
 
 enum Role {
+  CITIZEN
   ADMIN
   DISPATCHER
   AMBULANCE_DRIVER
@@ -36,6 +37,8 @@ model Hospital {
   incidents              EmergencyIncident[]
   reservations           BedReservation[]
   users                  User[]
+  bedHolds               BedHold[]
+  sbarHandoffs           SBARHandoff[]
 
   @@index([acceptingPatients], map: "idx_hospitals_accepting")
   @@index([geom], map: "idx_hospitals_geom", type: Gist)
@@ -48,6 +51,9 @@ model Ambulance {
   driverName            String
   driverPhone           String
   status                AmbulanceStatus          @default(AVAILABLE)
+  fleetTier             AmbulanceFleetTier       @default(BLS)
+  hasVentilator         Boolean                  @default(false)
+  hasDefibrillator      Boolean                  @default(false)
   latitude              Float?
   longitude             Float?
   currentIncidentId     String?
@@ -69,6 +75,7 @@ model EmergencyIncident {
   emergencyType         String
   priority              IncidentPriority         @default(MEDIUM)
   status                IncidentStatus           @default(REPORTED)
+  alsRequired           Boolean                  @default(false)
   latitude              Float
   longitude             Float
   address               String?
@@ -77,6 +84,7 @@ model EmergencyIncident {
   assignedAmbulanceId   String?
   assignedParamedicId   String?
   destinationHospitalId String?
+  citizenUserId         String?
   idempotencyKey        String?                  @unique
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @default(now())
@@ -88,6 +96,12 @@ model EmergencyIncident {
   reservations          BedReservation[]
   mlTriagePrediction    MLTriagePrediction?
   mlETAPrediction       MLETAPrediction?
+  sosAnchors            SOSAnchor[]
+  bedHolds              BedHold[]
+  vitalsObservations    ClinicalVitalsObservation[]
+  mediaAssets           MediaAsset[]
+  sbarHandoffs          SBARHandoff[]
+  preAuthorizations     PreAuthorization[]
 
   @@index([geom], map: "idx_incidents_geom", type: Gist)
   @@index([status], map: "idx_incidents_status")
@@ -95,15 +109,122 @@ model EmergencyIncident {
 }
 
 model Paramedic {
-  id         String            @id @default(uuid())
-  name       String
-  phone      String
-  unitNumber String
-  createdAt  DateTime          @default(now())
-  reports    ParamedicReport[]
-  user       User?
+  id           String            @id @default(uuid())
+  name         String
+  phone        String
+  unitNumber   String
+  createdAt    DateTime          @default(now())
+  reports      ParamedicReport[]
+  user         User?
+  sbarHandoffs SBARHandoff[]
 
   @@map("paramedics")
+}
+
+model SOSAnchor {
+  id            String            @id @default(uuid())
+  incidentId    String
+  lat           Float
+  lon           Float
+  cellKey       String
+  anchoredAt    DateTime          @default(now())
+  duplicateOfId String?
+  witnessCount  Int               @default(1)
+  incident      EmergencyIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([cellKey])
+  @@map("sos_anchors")
+}
+
+model BedHold {
+  id          String            @id @default(uuid())
+  incidentId  String
+  hospitalId  String
+  bedType     String
+  status      String            // PENDING, CONFIRMED, EXPIRED, RELEASED
+  expiresAt   DateTime
+  confirmedAt DateTime?
+  createdAt   DateTime          @default(now())
+  incident    EmergencyIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  hospital    Hospital          @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+
+  @@map("bed_holds")
+}
+
+model ClinicalVitalsObservation {
+  id           String            @id @default(uuid())
+  incidentId   String
+  source       String            // PARAMEDIC, IoT, AI_ESTIMATION
+  vitals       Json
+  news2        Int?
+  shockIndex   Float?
+  floorTier    String?           // WARD, ICU, ER
+  alsRequired  Boolean           @default(false)
+  modelVersion String?
+  observedAt   DateTime          @default(now())
+  incident     EmergencyIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@map("clinical_vitals")
+}
+
+model MediaAsset {
+  id           String            @id @default(uuid())
+  incidentId   String
+  kind         String            // IMAGE, VIDEO, AUDIO
+  mime         String
+  sha256       String
+  blurScore    Float?
+  urgencyBoost Int               @default(0)
+  findingsJson Json?
+  createdAt    DateTime          @default(now())
+  incident     EmergencyIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@map("media_assets")
+}
+
+model OfflineSyncQueue {
+  id             String    @id @default(uuid())
+  deviceId       String
+  idempotencyKey String    @unique
+  entity         String
+  payloadJson    Json
+  checksum       String
+  status         String    // PENDING, SYNCED, FAILED
+  createdAt      DateTime  @default(now())
+  syncedAt       DateTime?
+
+  @@map("offline_sync_queue")
+}
+
+model SBARHandoff {
+  id          String            @id @default(uuid())
+  incidentId  String
+  paramedicId String
+  hospitalId  String
+  contentJson Json
+  sha256      String
+  prevHash    String?
+  verifiedAt  DateTime?
+  createdAt   DateTime          @default(now())
+  incident    EmergencyIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  paramedic   Paramedic         @relation(fields: [paramedicId], references: [id])
+  hospital    Hospital          @relation(fields: [hospitalId], references: [id])
+
+  @@map("sbar_handoffs")
+}
+
+model PreAuthorization {
+  id              String            @id @default(uuid())
+  incidentId      String
+  scheme          String
+  referenceNumber String
+  status          String
+  amount          Float
+  expiresAt       DateTime
+  createdAt       DateTime          @default(now())
+  incident        EmergencyIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@map("pre_authorizations")
 }
 
 model ParamedicReport {
@@ -261,6 +382,11 @@ enum AmbulanceStatus {
   MAINTENANCE
 }
 
+enum AmbulanceFleetTier {
+  ALS
+  BLS
+}
+
 enum TriageLevel {
   IMMEDIATE_RED
   URGENT_YELLOW
@@ -299,13 +425,19 @@ enum SystemErrorSource {
 }
 
 model User {
-  id           String    @id @default(uuid())
-  username     String    @unique
-  passwordHash String
-  role         Role
-  isActive     Boolean   @default(true)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @default(now())
+  id               String    @id @default(uuid())
+  username         String    @unique
+  passwordHash     String
+  role             Role
+  fullName         String?
+  email            String?   @unique
+  phone            String?
+  bloodGroup       String?
+  emergencyContact String?
+  abhaId           String?
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @default(now())
 
   ambulanceId  String?   @unique
   ambulance    Ambulance? @relation(fields: [ambulanceId], references: [id])

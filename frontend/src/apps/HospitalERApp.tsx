@@ -24,6 +24,25 @@ export const HospitalERApp: React.FC = () => {
 
   const [aiSummaryData, setAiSummaryData] = useState<Record<string, any>>({});
   const [aiSummaryLoading, setAiSummaryLoading] = useState<Record<string, boolean>>({});
+  const [verifyPacketId, setVerifyPacketId] = useState('');
+  const [verifyHash, setVerifyHash] = useState('');
+  const [verifyStatus, setVerifyStatus] = useState<any>(null);
+  const [prepChecklist, setPrepChecklist] = useState<string[]>(['Trauma Bay Ready', 'O-Neg Blood Standby', 'CT / Cath Lab Notice']);
+  const [nowTick, setNowTick] = useState(Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  const formatHoldRemaining = (expiresAt?: string) => {
+    if (!expiresAt) return '20:00 TTL';
+    const ms = new Date(expiresAt).getTime() - nowTick;
+    if (isNaN(ms) || ms <= 0) return 'EXPIRED';
+    const mins = Math.floor(ms / 60000);
+    const secs = Math.floor((ms % 60000) / 1000);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} LEFT`;
+  };
 
   const fetchHospitalData = async () => {
     if (!hospitalId) return;
@@ -51,16 +70,24 @@ export const HospitalERApp: React.FC = () => {
     const handleStatusUpdated = () => fetchHospitalData();
     const handleCapacityChanged = () => fetchHospitalData();
 
+    const handlePreAuth = (data: any) => {
+      if (Array.isArray(data?.erPrepChecklist) && data.erPrepChecklist.length > 0) {
+        setPrepChecklist(data.erPrepChecklist);
+      }
+    };
+
     socketService.on('RESERVATION_REQUESTED', handleResvRequested);
     socketService.on('CLINICAL_REPORT_SUBMITTED', handleReportSubmitted);
     socketService.on('AMBULANCE_STATUS_UPDATED', handleStatusUpdated);
     socketService.on('HOSPITAL_CAPACITY_CHANGED', handleCapacityChanged);
+    socketService.on('preauth_updated', handlePreAuth);
 
     return () => {
       socketService.off('RESERVATION_REQUESTED', handleResvRequested);
       socketService.off('CLINICAL_REPORT_SUBMITTED', handleReportSubmitted);
       socketService.off('AMBULANCE_STATUS_UPDATED', handleStatusUpdated);
       socketService.off('HOSPITAL_CAPACITY_CHANGED', handleCapacityChanged);
+      socketService.off('preauth_updated', handlePreAuth);
       socketService.leaveRoom(`hospital-room:${hospitalId}`);
     };
   }, [hospitalId]);
@@ -133,6 +160,18 @@ export const HospitalERApp: React.FC = () => {
     }
   };
 
+  const handleVerifySbar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyPacketId.trim()) return;
+    setError(null);
+    try {
+      const res = await api.sbarVerify(verifyPacketId.trim(), verifyHash.trim());
+      setVerifyStatus(res);
+    } catch (err: any) {
+      setVerifyStatus({ valid: false, error: err.message });
+    }
+  };
+
   const mapMarkers: MapMarkerItem[] = [];
   if (hospital?.location) {
     mapMarkers.push({
@@ -147,19 +186,21 @@ export const HospitalERApp: React.FC = () => {
 
   return (
     <div className="app-view" style={{ padding: '1.5rem 1rem' }}>
-      <div className="app-title-bar">
+      <div className="app-title-bar" style={{ marginBottom: '1rem', paddingBottom: '0.875rem' }}>
         <div className="app-title-info">
-          <h1>
-            <Building2 style={{ color: 'var(--accent-green)' }} size={28} /> Hospital ER Receiving Dashboard
+          <h1 style={{ fontSize: '1.35rem' }}>
+            <Building2 style={{ color: 'var(--accent-green)' }} size={22} /> Hospital ER Receiving Console
           </h1>
-          <p>Pre-arrival emergency bed reservations & capacity command control</p>
+          <p style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+            20m ICU Bed-Hold · Live Bed Capacity · SHA-256 SBAR Verification
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-          <span className="badge badge-green" style={{ fontSize: '0.9rem', padding: '0.45rem 0.75rem' }}>
-            ID: {hospitalId}
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+          <span className="badge badge-green" style={{ fontSize: '0.78rem', padding: '0.35rem 0.65rem', fontFamily: 'var(--font-mono)' }}>
+            {hospitalId}
           </span>
-          <button className="btn btn-secondary" onClick={fetchHospitalData} disabled={loading}>
-            <RefreshCw size={16} className={loading ? 'spin' : ''} /> Sync Capacity
+          <button className="btn btn-secondary" onClick={fetchHospitalData} disabled={loading} style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} /> Sync
           </button>
         </div>
       </div>
@@ -231,6 +272,47 @@ export const HospitalERApp: React.FC = () => {
         />
       </div>
 
+      {/* ER Pre-Arrival Prep Checklist + SHA-256 SBAR Handoff Verification */}
+      <div className="card" style={{ marginBottom: '1rem', padding: '0.9rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem' }}>
+          <span style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-muted)', marginRight: '0.25rem' }}>
+            ER PREP CHECKLIST
+          </span>
+          {prepChecklist.map((item) => (
+            <span key={item} className="badge badge-green" style={{ fontSize: '0.66rem' }}>
+              {item}
+            </span>
+          ))}
+        </div>
+        <form onSubmit={handleVerifySbar} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', borderTop: '1px solid var(--border-color)', paddingTop: '0.65rem' }}>
+          <span style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-muted)', marginRight: '0.25rem' }}>
+            SHA-256 SBAR VERIFY
+          </span>
+          <input
+            type="text"
+            value={verifyPacketId}
+            onChange={(e) => setVerifyPacketId(e.target.value)}
+            placeholder="Packet ID (SBAR-...)"
+            style={{ width: '190px', padding: '0.38rem 0.6rem', fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}
+          />
+          <input
+            type="text"
+            value={verifyHash}
+            onChange={(e) => setVerifyHash(e.target.value)}
+            placeholder="SHA-256 digest"
+            style={{ flex: '1 1 220px', padding: '0.38rem 0.6rem', fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}
+          />
+          <button type="submit" className="btn btn-secondary" style={{ padding: '0.38rem 0.75rem', fontSize: '0.76rem' }}>
+            Verify & Co-Sign
+          </button>
+        </form>
+        {verifyStatus && (
+          <div style={{ marginTop: '0.45rem', fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: verifyStatus.valid ? '#6EE7B7' : '#FCA5A5' }}>
+            {verifyStatus.valid ? 'VALID: Hash chain verified & ER co-signed' : `FAILED: ${verifyStatus.error || 'Hash mismatch'}`}
+          </div>
+        )}
+      </div>
+
       {/* Incoming Bed Reservations */}
       <div className="card">
         <div className="card-title" style={{ marginBottom: '1.25rem' }}>
@@ -265,6 +347,11 @@ export const HospitalERApp: React.FC = () => {
                       <span className={`badge badge-${resv.status === 'CONFIRMED' ? 'green' : resv.status === 'REJECTED' ? 'red' : 'amber'}`}>
                         {resv.status}
                       </span>
+                      {resv.status === 'PENDING' && (
+                        <span className="badge badge-blue" style={{ fontFamily: 'var(--font-mono)' }}>
+                          {formatHoldRemaining(resv.expiresAt)}
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-primary)' }}>
                       Incident ID: {resv.incidentId}
@@ -325,15 +412,15 @@ export const HospitalERApp: React.FC = () => {
                           </div>
                         )}
 
-                        {/* AI Pre-Arrival Summary Section */}
-                        <div style={{ marginTop: '1.25rem', padding: '1rem', border: '1px solid var(--accent-purple)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-primary)' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                            <span style={{ fontWeight: '700', color: 'var(--accent-purple)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <Cpu size={16} /> Gemini Pre-Arrival Clinical Summary
+                        {/* Optional External Pre-Arrival Summary (Disabled unless configured) */}
+                        <div style={{ marginTop: '1rem', padding: '0.75rem 0.9rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-primary)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                            <span style={{ fontWeight: '600', fontSize: '0.78rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                              <Cpu size={14} /> Optional External Briefing (Not Required)
                             </span>
                             {!aiSummaryData[resv.incidentId] && !aiSummaryLoading[resv.incidentId] && (
-                              <button className="btn btn-secondary" onClick={() => handleFetchAiSummary(resv)} style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', color: 'var(--accent-purple)', borderColor: 'var(--accent-purple)' }}>
-                                Generate AI Summary
+                              <button className="btn btn-secondary" onClick={() => handleFetchAiSummary(resv)} style={{ fontSize: '0.72rem', padding: '0.2rem 0.5rem' }}>
+                                Request
                               </button>
                             )}
                           </div>
@@ -353,7 +440,7 @@ export const HospitalERApp: React.FC = () => {
                               {aiSummaryData[resv.incidentId].status !== 'SUCCESS' && (
                                 <div style={{ color: 'var(--accent-red)', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', marginTop: '0.5rem' }}>
                                   <AlertTriangle size={16} />
-                                  <strong>AI pre-arrival assistance unavailable. Continue with the available incident and clinical information.</strong>
+                                  <strong>Optional external briefing unavailable. Core clinical report and SBAR data remain available.</strong>
                                 </div>
                               )}
 

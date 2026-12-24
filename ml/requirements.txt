@@ -7,3 +7,5 @@ pydantic
 pytest
 joblib
 xgboost
+opencv-python-headless
+Pillow

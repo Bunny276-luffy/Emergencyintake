@@ -2,10 +2,15 @@ import { EmergencyIncident, Ambulance, Hospital, BedReservation } from '../types
 import { incidentRepository } from '../repositories/IncidentRepository';
 import { ambulanceRepository } from '../repositories/AmbulanceRepository';
 import { hospitalRepository } from '../repositories/HospitalRepository';
+import { routingService } from './RoutingService';
 import { dispatchService } from './DispatchService';
+import { reservationRepository } from '../repositories/ReservationRepository';
+import { clinicalVitalsRepository } from '../repositories/ClinicalVitalsRepository';
 import { auditService } from './AuditService';
 import { webSocketManager } from '../server/websocket';
 import { logger } from '../utils/logger';
+
+const REROUTE_BUDGET_MS = 2000;
 
 export interface AutoDispatchDecision {
   autoDispatched: boolean;
@@ -16,14 +21,18 @@ export interface AutoDispatchDecision {
   distanceHospitalMeters?: number;
   decisionCriteria?: string[];
   reason?: string;
+  bedReservationId?: string;
+  bedHoldId?: string;
+  rerouteDurationMs?: number;
+  withinTwoSecondBudget?: boolean;
 }
+
+const ALS_PRIORITY_TYPES = ['CARDIAC_ARREST', 'STEMI', 'ANAPHYLAXIS', 'RESPIRATORY_FAIL', 'SEPSIS', 'MASS_CASUALTY'];
+const CRITICAL_PRIORITIES = ['CRITICAL'];
 
 export class AutoDispatchService {
   private pendingDispatches = new Set<Promise<any>>();
 
-  /**
-   * Tracks an asynchronous auto-dispatch promise so that tests or graceful shutdowns can await completion.
-   */
   public trackDispatch<T>(p: Promise<T>): Promise<T> {
     this.pendingDispatches.add(p);
     p.finally(() => {
@@ -32,18 +41,33 @@ export class AutoDispatchService {
     return p;
   }
 
-  /**
-   * Waits for all currently in-flight background auto-dispatch operations to settle.
-   */
   public async waitForPendingDispatches(): Promise<void> {
     if (this.pendingDispatches.size > 0) {
       await Promise.allSettled(Array.from(this.pendingDispatches));
     }
   }
 
+  private async resolveAlsRequired(incident: EmergencyIncident): Promise<boolean> {
+    if (incident.alsRequired === true) return true;
+    const latestVitals = await clinicalVitalsRepository.findLatest(incident.id);
+    if (latestVitals?.alsRequired === true) return true;
+    return (
+      CRITICAL_PRIORITIES.includes(incident.priority) &&
+      ALS_PRIORITY_TYPES.includes((incident.emergencyType || '').toUpperCase())
+    );
+  }
+
+  private requiredSpecialtiesFor(incident: EmergencyIncident): string[] {
+    const type = (incident.emergencyType || '').toUpperCase();
+    if (type === 'STEMI' || type === 'CARDIAC_ARREST') return ['Cath Lab', 'Ventilator ICU'];
+    if (type === 'STROKE') return ['Stroke CT'];
+    return [];
+  }
+
   /**
    * Evaluates available ambulances and hospitals for an incident and automatically
    * executes ambulance assignment and hospital bed reservation if suitable candidates exist.
+   * ALS-critical incidents prioritize ALS ventilator/defib ambulances.
    */
   public async executeAutoDispatch(incidentId: string): Promise<AutoDispatchDecision> {
     const incident = await incidentRepository.findById(incidentId);
@@ -51,25 +75,31 @@ export class AutoDispatchService {
       return { autoDispatched: false, incidentId, reason: 'Incident not found' };
     }
 
-    // Do not auto-dispatch if already assigned or completed
     if (incident.assignedAmbulanceId || incident.status === 'HANDOFF_COMPLETED' || incident.status === 'CANCELLED') {
       return { autoDispatched: false, incidentId, reason: `Incident status is ${incident.status}` };
     }
 
     const { latitude, longitude } = incident.location;
 
-    // 1. Find nearest available ambulances using PostGIS spatial search
-    const nearestAmbulances = await dispatchService.findNearestAmbulances(latitude, longitude, 50000);
-    const availableAmbulance = nearestAmbulances[0];
+    // ALS vs BLS fleet-tier matching
+    const alsRequired = await this.resolveAlsRequired(incident);
+    if (alsRequired) incident.alsRequired = true;
 
-    // Fallback: If PostGIS returns no spatial match, pick first available ambulance
-    let selectedAmbulance: Ambulance | undefined = availableAmbulance?.ambulance;
-    let ambDistance = availableAmbulance?.distanceMeters || 2000;
+    const nearestAmbulances = await routingService.findAmbulancesForIncident(
+      { latitude, longitude },
+      { alsRequired, requireVentilator: alsRequired, requireDefibrillator: alsRequired, limit: 10 }
+    );
+
+    let selectedAmbulance: Ambulance | undefined = nearestAmbulances[0];
+    let ambDistance = nearestAmbulances[0]
+      ? this.haversine(latitude, longitude, nearestAmbulances[0].currentLocation?.latitude ?? 0, nearestAmbulances[0].currentLocation?.longitude ?? 0)
+      : 2000;
 
     if (!selectedAmbulance) {
       const allAvail = await ambulanceRepository.findAvailable();
       if (allAvail.length > 0) {
         selectedAmbulance = allAvail[0];
+        ambDistance = this.haversine(latitude, longitude, selectedAmbulance.currentLocation?.latitude ?? 0, selectedAmbulance.currentLocation?.longitude ?? 0);
       }
     }
 
@@ -86,14 +116,25 @@ export class AutoDispatchService {
       return { autoDispatched: false, incidentId, reason: 'No available ambulance unit' };
     }
 
-    // 2. Find nearest candidate hospitals with available emergency beds
+    // Hospital Specialty Capability & Surge scoring
     const requiredBedType = incident.emergencyType === 'CARDIAC_ARREST' || incident.emergencyType === 'STEMI' ? 'ICU' : 'EMERGENCY';
-    const candidateHospitals = await dispatchService.findCandidateHospitals(latitude, longitude, requiredBedType, 50000);
-    const topCandidate = candidateHospitals[0];
+    const requiredSpecialties = this.requiredSpecialtiesFor(incident);
 
-    let selectedHospital: Hospital | undefined = topCandidate?.hospital;
-    let hospDistance = topCandidate?.distanceMeters || 3000;
+    const candidateHospitals = await routingService.findOptimalHospitals(
+      { latitude, longitude },
+      requiredBedType,
+      50000,
+      { requiredSpecialties, alsRequired, limit: 5 }
+    );
 
+    let selectedHospital: Hospital | undefined = candidateHospitals[0]?.hospital;
+    let hospDistance = candidateHospitals[0]?.distanceMeters || 3000;
+
+    if (!selectedHospital) {
+      const fallback = await dispatchService.findCandidateHospitals(latitude, longitude, requiredBedType, 50000);
+      selectedHospital = fallback[0]?.hospital;
+      hospDistance = fallback[0]?.distanceMeters || 3000;
+    }
     if (!selectedHospital) {
       const allHospitals = await hospitalRepository.findAll();
       selectedHospital = allHospitals.find(h => h.capacity.acceptingPatients && h.capacity.availableEmergencyBeds > 0);
@@ -113,15 +154,14 @@ export class AutoDispatchService {
       return { autoDispatched: false, incidentId, reason: 'No accepting hospital with available beds' };
     }
 
-    // 3. Formulate decision criteria details for dispatcher review
     const decisionCriteria = [
-      `Ambulance ${selectedAmbulance.vehicleNumber} matched (${(ambDistance / 1000).toFixed(1)} km away, status AVAILABLE)`,
+      `Ambulance ${selectedAmbulance.vehicleNumber} matched (${(ambDistance / 1000).toFixed(1)} km away, status AVAILABLE, tier ${selectedAmbulance.fleetTier}${alsRequired ? ' ALS' : ''})`,
       `Hospital ${selectedHospital.name} selected (${(hospDistance / 1000).toFixed(1)} km away, ${selectedHospital.capacity.availableEmergencyBeds} ER beds, Trauma Level ${selectedHospital.capacity.traumaCenterLevel})`,
       `Hospital accepting status verified: ACCEPTING`,
       `Emergency priority ${incident.priority} triage rules applied`,
+      `ALS required: ${alsRequired}`,
     ];
 
-    // 4. Atomically execute ambulance assignment & bed reservation
     try {
       await dispatchService.assignAmbulance({
         incidentId: incident.id,
@@ -130,7 +170,7 @@ export class AutoDispatchService {
         notes: `Automatic Dispatch Engine decision: ${decisionCriteria.join('; ')}`,
       });
 
-      await dispatchService.createHospitalReservation(
+      const reservation = await dispatchService.createHospitalReservation(
         incident.id,
         selectedHospital.id,
         requiredBedType === 'ICU' ? 'ICU' : 'EMERGENCY'
@@ -145,7 +185,7 @@ export class AutoDispatchService {
         incidentId: incident.id,
         ambulanceId: selectedAmbulance.id,
         hospitalId: selectedHospital.id,
-        metadata: { decisionCriteria, ambDistance, hospDistance },
+        metadata: { decisionCriteria, ambDistance, hospDistance, reservationId: reservation.id },
       });
 
       const decision: AutoDispatchDecision = {
@@ -156,9 +196,9 @@ export class AutoDispatchService {
         distanceAmbulanceMeters: ambDistance,
         distanceHospitalMeters: hospDistance,
         decisionCriteria,
+        bedReservationId: reservation.id,
       };
 
-      // Broadcast WebSocket event
       if ((webSocketManager as any).broadcastAutoDispatch) {
         (webSocketManager as any).broadcastAutoDispatch(decision);
       }
@@ -172,7 +212,8 @@ export class AutoDispatchService {
 
   /**
    * Re-evaluates target hospital for an active incident when original hospital becomes unavailable
-   * or rejects reservation, executing automatic reroute.
+   * or rejects reservation, executing automatic reroute to the next-best capable hospital within
+   * an audited < 2s window.
    */
   public async executeAutoReroute(
     incidentId: string,
@@ -185,18 +226,37 @@ export class AutoDispatchService {
     }
 
     const { latitude, longitude } = incident.location;
-    const candidateHospitals = await dispatchService.findCandidateHospitals(latitude, longitude, 'EMERGENCY', 50000);
-    
-    // Pick nearest suitable hospital that is not the unsuitable hospital
-    const altCandidate = candidateHospitals.find(c => c.hospital.id !== unsuitableHospitalId);
+    const alsRequired = await this.resolveAlsRequired(incident);
+    const requiredSpecialties = this.requiredSpecialtiesFor(incident);
 
+    const startTime = Date.now();
+    const candidateHospitals = await routingService.findOptimalHospitals(
+      { latitude, longitude },
+      'EMERGENCY',
+      50000,
+      { requiredSpecialties, alsRequired, excludeHospitalId: unsuitableHospitalId, limit: 5 }
+    );
+
+    const altCandidate = candidateHospitals[0];
     if (!altCandidate) {
+      const durationMs = Date.now() - startTime;
       logger.warn(`[AUTO_REROUTE] No alternative hospital candidate found for incident ${incidentId}`);
-      return { autoDispatched: false, incidentId, reason: 'No alternative candidate hospital available' };
+      return { autoDispatched: false, incidentId, reason: 'No alternative candidate hospital available', rerouteDurationMs: durationMs };
     }
 
     const newHospital = altCandidate.hospital;
     const rerouteReason = `Auto-Reroute Triggered: Original hospital ${unsuitableHospitalId} ${reason}. Auto-selected ${newHospital.name}`;
+
+    // Reserve a 20-minute bed hold at the new hospital before committing to the reroute
+    // so the patient never loses the ICU bed slot.
+    let newReservation;
+    try {
+      newReservation = await dispatchService.createHospitalReservation(incident.id, newHospital.id, 'EMERGENCY');
+    } catch (err: any) {
+      const durationMs = Date.now() - startTime;
+      logger.error(`[AUTO_REROUTE_ERROR] Failed to reserve reroute bed for incident ${incidentId}: ${err.message}`);
+      return { autoDispatched: false, incidentId, reason: err.message, rerouteDurationMs: durationMs };
+    }
 
     try {
       await dispatchService.executeReroute({
@@ -205,31 +265,72 @@ export class AutoDispatchService {
         newHospitalId: newHospital.id,
         reason: rerouteReason,
       });
-
-      await dispatchService.createHospitalReservation(incident.id, newHospital.id, 'EMERGENCY');
-
-      await auditService.logEvent({
-        who: 'AUTO_DISPATCH_ENGINE',
-        what: `Auto-rerouted incident ${incident.id} to ${newHospital.name}. Reason: ${rerouteReason}`,
-        source: 'DISPATCH_CENTER',
-        action: 'AUTO_REROUTE_EXECUTE',
-        result: 'SUCCESS',
-        incidentId: incident.id,
-        ambulanceId: incident.assignedAmbulanceId,
-        hospitalId: newHospital.id,
-      });
-
-      return {
-        autoDispatched: true,
-        incidentId: incident.id,
-        hospital: newHospital,
-        distanceHospitalMeters: altCandidate.distanceMeters,
-        decisionCriteria: [`Auto-rerouted to ${newHospital.name} (${(altCandidate.distanceMeters / 1000).toFixed(1)} km away)`],
-      };
     } catch (err: any) {
-      logger.error(`[AUTO_REROUTE_ERROR] Failed to execute auto-reroute for incident ${incidentId}: ${err.message}`);
-      return { autoDispatched: false, incidentId, reason: err.message };
+      // Roll back the new bed hold so inventory isn't leaked.
+      const newHold = await reservationRepository.findActiveBedHold(incident.id, newHospital.id, 'EMERGENCY');
+      if (newHold) {
+        await reservationRepository.releaseBedHold(newHold.id, 'RELEASED');
+      }
+      const durationMs = Date.now() - startTime;
+      logger.error(`[AUTO_REROUTE_ERROR] Failed to execute reroute for incident ${incidentId}: ${err.message}`);
+      return { autoDispatched: false, incidentId, reason: err.message, rerouteDurationMs: durationMs };
     }
+
+    // Release the hold at the unsuitable hospital so its beds return to inventory.
+    const oldHold = await reservationRepository.findActiveBedHold(incident.id, unsuitableHospitalId, 'EMERGENCY');
+    if (oldHold) {
+      await reservationRepository.releaseBedHold(oldHold.id, 'RELEASED');
+    }
+
+    const durationMs = Date.now() - startTime;
+    const withinBudget = durationMs <= REROUTE_BUDGET_MS;
+
+    await auditService.logEvent({
+      who: 'AUTO_DISPATCH_ENGINE',
+      what: `Auto-rerouted incident ${incident.id} to ${newHospital.name}. Reason: ${rerouteReason}`,
+      source: 'DISPATCH_CENTER',
+      action: 'AUTO_REROUTE_EXECUTE',
+      result: 'SUCCESS',
+      incidentId: incident.id,
+      ambulanceId: incident.assignedAmbulanceId,
+      hospitalId: newHospital.id,
+      metadata: {
+        rerouteReason,
+        rerouteDurationMs: durationMs,
+        budgetMs: REROUTE_BUDGET_MS,
+        withinTwoSecondBudget: withinBudget,
+        previousHospitalId: unsuitableHospitalId,
+        newHospitalId: newHospital.id,
+        newReservationId: newReservation.id,
+        releasedPreviousHoldId: oldHold?.id,
+      },
+    });
+
+    return {
+      autoDispatched: true,
+      incidentId: incident.id,
+      hospital: newHospital,
+      distanceHospitalMeters: altCandidate.distanceMeters,
+      decisionCriteria: [
+        `Auto-rerouted to ${newHospital.name} (${(altCandidate.distanceMeters / 1000).toFixed(1)} km away)`,
+        `reroute completed within ${durationMs}ms (budget ${REROUTE_BUDGET_MS}ms): ${withinBudget}`,
+      ],
+      bedReservationId: newReservation.id,
+      rerouteDurationMs: durationMs,
+      withinTwoSecondBudget: withinBudget,
+    };
+  }
+
+  private haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const R = 6371e3;
+    const rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad;
+    const dLon = (lon2 - lon1) * rad;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Math.round(R * c);
   }
 }
 

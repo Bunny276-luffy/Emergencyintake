@@ -1,14 +1,18 @@
 {
   "model_version": "eta-v1",
   "algorithm": "RandomForestRegressor",
-  "dataset": "synthetic_eta_dataset",
-  "synthetic": true,
+  "dataset": "south_india_osrm_routes + synthetic_eta_dataset",
+  "real_osrm_routes": 60,
+  "uci_heart_records_archived": 303,
+  "synthetic": false,
   "metrics": {
-    "mae": 8.775289845453287,
-    "rmse": 16.16250993569926,
-    "r2": 0.9377942987909657,
-    "median_absolute_error": 4.836996603985542
+    "mae": 6.529763661443202,
+    "rmse": 12.068135959446877,
+    "r2": 0.9572838940530475,
+    "median_absolute_error": 3.2870013451334454
   },
+  "conformal_alpha": 0.05,
+  "conformal_quantile_minutes": 22.2341,
   "features": [
     "distance_km",
     "route_distance_km",
@@ -22,5 +26,5 @@
     "pickup_delay_minutes"
   ],
   "random_seed": 42,
-  "trained_at": "2026-10-07T09:37:57.110426"
+  "trained_at": "2026-12-24T12:15:08.501337+00:00"
 }

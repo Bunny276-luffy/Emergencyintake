@@ -10,7 +10,7 @@ import type {
   AmbulanceStatus,
 } from '../types';
 
-export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:5000/api';
+export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:4000/api';
 
 async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T> {
   let response: Response;
@@ -25,7 +25,7 @@ async function fetchJSON<T>(endpoint: string, options?: RequestInit): Promise<T>
       ...options,
     });
   } catch (err: any) {
-    throw new Error(`Emergency AI Core backend service is unreachable at ${API_BASE_URL}. Ensure backend dev server is running on port 5000.`);
+    throw new Error(`EVAKUATOR Core backend service is unreachable at ${API_BASE_URL}. Ensure backend dev server is running on port 4000.`);
   }
 
   const data = await response.json();
@@ -58,24 +58,46 @@ export const api = {
   },
 
   // Auth
-  login: (credentials: { username: string; password: string }) => 
-    fetchJSON<{ token: string; user: any }>('/auth/login', {
+  login: (credentials: { username: string; password: string }) =>
+    fetchJSON<{ token: string; refreshToken?: string; user: any }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify(credentials)
+      body: JSON.stringify(credentials),
     }),
 
   register: (data: {
-    username: string;
+    username?: string;
     password: string;
     role: string;
     fullName?: string;
     email?: string;
     phone?: string;
+    bloodGroup?: string;
+    emergencyContact?: string;
+    abhaId?: string;
+    hospitalId?: string;
+    ambulanceId?: string;
   }) =>
-    fetchJSON<{ success: boolean; message: string; user: any }>('/auth/register', {
+    fetchJSON<{ success: boolean; message: string; token?: string; refreshToken?: string; user: any }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+
+  me: () => fetchJSON<{ success: boolean; user: any }>('/auth/me'),
+
+  refresh: (refreshToken: string) =>
+    fetchJSON<{ success: boolean; token: string; refreshToken: string; user: any }>('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    }),
+
+  logout: () => fetchJSON<{ success: boolean }>('/auth/logout', { method: 'POST' }),
+
+  searchAuthUnits: (q: string, type: 'hospital' | 'ambulance') =>
+    fetchJSON<any[]>(`/auth/units?q=${encodeURIComponent(q)}&type=${type}`),
+
+  getMyCitizenSOS: () => fetchJSON<any[]>('/citizen/sos'),
+
+  getMyCitizenSOSById: (id: string) => fetchJSON<any>(`/citizen/sos/${id}`),
 
   // Public SOS
   createPublicSOS: (payload: {
@@ -332,4 +354,26 @@ export const api = {
     fetchJSON<{ success: boolean; message: string }>(`/admin/users/${userId}`, {
       method: 'DELETE',
     }),
+
+  // Stage 3A additions
+  clinicalScore: (payload: any) => fetchJSON<any>('/clinical/score', { method: 'POST', body: JSON.stringify(payload) }),
+  predictVision: (payload: { imageBase64: string }) => fetchJSON<any>('/predict/vision', { method: 'POST', body: JSON.stringify(payload) }),
+  triageVoice: (payload: { transcript: string; lang: string }) => fetchJSON<any>('/triage/voice', { method: 'POST', body: JSON.stringify(payload) }),
+
+  sosDedup: (payload: any) => fetchJSON<any>('/sos', { method: 'POST', body: JSON.stringify(payload) }),
+  searchPlaces: (q: string) =>
+    fetchJSON<Array<{ name: string; label: string; state: string; latitude: number; longitude: number; source: string }>>(
+      `/places/search?q=${encodeURIComponent(q)}`
+    ),
+
+  bedHoldConfirm: (holdId: string) => fetchJSON<any>(`/bed-holds/${holdId}/confirm`, { method: 'POST' }),
+  bedHoldDivert: (holdId: string, reason: string) => fetchJSON<any>(`/bed-holds/${holdId}/divert`, { method: 'POST', body: JSON.stringify({ reason }) }),
+
+  preauth: (payload: { type: 'PM_RAHAT' | 'AAROGYASRI' | 'ABHA'; incidentId: string; amount?: number }) =>
+    fetchJSON<any>('/preauth', { method: 'POST', body: JSON.stringify(payload) }),
+
+  sbarCreate: (payload: { incidentId: string; content: string }) => fetchJSON<{ id: string; sha256: string }>('/sbar', { method: 'POST', body: JSON.stringify(payload) }),
+  sbarVerify: (sbarId: string, hash: string) => fetchJSON<{ valid: boolean }>(`/sbar/${sbarId}/verify`, { method: 'POST', body: JSON.stringify({ hash }) }),
+
+  offlineSync: (payload: { entries: any[] }) => fetchJSON<any>('/offline-sync', { method: 'POST', body: JSON.stringify(payload) }),
 };

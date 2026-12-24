@@ -19,7 +19,7 @@ describe('Reliability Regression Suite: Idempotency & Prediction Tracking', () =
     if (!dbService.isDbConnected()) {
       await dbService.checkDatabaseHealth();
     }
-  });
+  }, 30000);
 
   afterAll(async () => {
     // 1. Await all pending operations

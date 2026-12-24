@@ -1,6 +1,9 @@
 import { io, Socket } from 'socket.io-client';
 
-const SOCKET_SERVER_URL = 'http://localhost:5000';
+const rawApiUrl = (import.meta as any).env?.VITE_API_URL as string | undefined;
+const SOCKET_SERVER_URL =
+  (import.meta as any).env?.VITE_SOCKET_URL ||
+  (rawApiUrl ? rawApiUrl.replace(/\/api\/?$/, '') : 'http://localhost:4000');
 
 class SocketService {
   private socket: Socket | null = null;

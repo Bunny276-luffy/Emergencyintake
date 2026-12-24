@@ -21,12 +21,14 @@ export interface EmergencyIncident {
   emergencyType: string;
   priority: IncidentPriority;
   status: IncidentStatus;
+  alsRequired: boolean;
   location: LocationCoordinates;
   description: string;
   reporterContact?: string;
   assignedAmbulanceId?: string;
   assignedParamedicId?: string;
   destinationHospitalId?: string;
+  citizenUserId?: string;
   createdAt: string;
   updatedAt: string;
   idempotencyKey?: string;

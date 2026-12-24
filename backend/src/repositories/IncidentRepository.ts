@@ -83,6 +83,8 @@ export class IncidentRepository implements IIncidentRepository {
       assignedAmbulanceId: item.assignedAmbulanceId,
       assignedParamedicId: item.assignedParamedicId,
       destinationHospitalId: item.destinationHospitalId,
+      citizenUserId: item.citizenUserId,
+      alsRequired: item.alsRequired ?? false,
       idempotencyKey: (item as any).idempotencyKey,
       createdAt: now,
       updatedAt: now,
@@ -101,6 +103,8 @@ export class IncidentRepository implements IIncidentRepository {
             address: incident.location.address,
             description: incident.description,
             reporterContact: incident.reporterContact,
+            citizenUserId: incident.citizenUserId || null,
+            alsRequired: incident.alsRequired,
             idempotencyKey: incident.idempotencyKey,
           },
         });
@@ -136,6 +140,7 @@ export class IncidentRepository implements IIncidentRepository {
         if (item.assignedAmbulanceId !== undefined) updateData.assignedAmbulanceId = item.assignedAmbulanceId;
         if (item.assignedParamedicId !== undefined) updateData.assignedParamedicId = item.assignedParamedicId;
         if (item.destinationHospitalId !== undefined) updateData.destinationHospitalId = item.destinationHospitalId;
+        if (item.alsRequired !== undefined) updateData.alsRequired = item.alsRequired;
         if (item.location) {
           updateData.latitude = item.location.latitude;
           updateData.longitude = item.location.longitude;
@@ -171,36 +176,60 @@ export class IncidentRepository implements IIncidentRepository {
   }
 
   /**
-   * PostGIS spatial query: Finds nearest ambulances within a distance radius.
+   * PostGIS GIST-indexed spatial KNN query: Finds nearest available ambulances within radius.
    */
   public async findNearestAmbulancesSpatial(
     latitude: number,
     longitude: number,
-    radiusMeters = 50000
+    radiusMeters = 50000,
+    options: { alsRequired?: boolean; requireVentilator?: boolean; requireDefibrillator?: boolean; limit?: number } = {}
   ): Promise<Array<{ ambulanceId: string; distanceMeters: number }>> {
+    const limit = options.limit ?? 30;
     if (dbService.isDbConnected()) {
       try {
-        const results = await prisma.$queryRaw<
-          Array<{ id: string; distance_meters: number }>
-        >`
-          SELECT id, 
+        if (options.alsRequired) {
+          const results = await prisma.$queryRaw<Array<{ id: string; distance_meters: number }>>`
+            SELECT id,
+                   ST_DistanceSphere(
+                     geom,
+                     ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)
+                   ) AS distance_meters
+            FROM ambulances
+            WHERE status = 'AVAILABLE'
+              AND "fleetTier" = 'ALS'
+              AND geom IS NOT NULL
+              AND ST_DWithin(
+                geom::geography,
+                ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
+                ${radiusMeters}
+              )
+            ORDER BY geom <-> ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)
+            LIMIT ${limit};
+          `;
+          return results.map((r) => ({ ambulanceId: r.id, distanceMeters: Number(r.distance_meters) }));
+        }
+
+        const results = await prisma.$queryRaw<Array<{ id: string; distance_meters: number }>>`
+          SELECT id,
                  ST_DistanceSphere(
-                   ST_MakePoint(longitude, latitude), 
-                   ST_MakePoint(${longitude}, ${latitude})
+                   geom,
+                   ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)
                  ) AS distance_meters
           FROM ambulances
           WHERE status = 'AVAILABLE'
+            AND geom IS NOT NULL
             AND ST_DWithin(
-              ST_MakePoint(longitude, latitude)::geography,
-              ST_MakePoint(${longitude}, ${latitude})::geography,
+              geom::geography,
+              ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
               ${radiusMeters}
             )
-          ORDER BY distance_meters ASC;
+          ORDER BY geom <-> ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)
+          LIMIT ${limit};
         `;
 
         return results.map((r) => ({
           ambulanceId: r.id,
-          distanceMeters: r.distance_meters,
+          distanceMeters: Number(r.distance_meters),
         }));
       } catch {
         // Fallback
@@ -226,6 +255,8 @@ export class IncidentRepository implements IIncidentRepository {
       assignedAmbulanceId: record.assignedAmbulanceId || undefined,
       assignedParamedicId: record.assignedParamedicId || undefined,
       destinationHospitalId: record.destinationHospitalId || undefined,
+      citizenUserId: record.citizenUserId || undefined,
+      alsRequired: record.alsRequired ?? false,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
       mlTriagePrediction: record.mlTriagePrediction || undefined,

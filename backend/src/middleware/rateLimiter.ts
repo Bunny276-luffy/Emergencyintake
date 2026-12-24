@@ -21,6 +21,22 @@ export const publicSOSLimiter = config.isTest ? bypassLimiter : rateLimit({
   },
 });
 
+// Rate limiter for public voice/vision triage helpers: 20 requests per 15 min per IP
+export const publicAssistLimiter = config.isTest ? bypassLimiter : rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    res.status(HttpStatus.TOO_MANY_REQUESTS).json({
+      success: false,
+      error: {
+        message: 'Too many triage analysis requests from this IP, please try again shortly.',
+      },
+    });
+  },
+});
+
 // Rate limiter for login endpoint: 10 requests per 15 minutes per IP
 export const loginLimiter = config.isTest ? bypassLimiter : rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -32,6 +48,22 @@ export const loginLimiter = config.isTest ? bypassLimiter : rateLimit({
       success: false,
       error: {
         message: 'Too many login attempts from this IP, please try again after 15 minutes.',
+      },
+    });
+  },
+});
+
+// Rate limiter for registration endpoint: 10 requests per 15 minutes per IP
+export const registerLimiter = config.isTest ? bypassLimiter : rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    res.status(HttpStatus.TOO_MANY_REQUESTS).json({
+      success: false,
+      error: {
+        message: 'Too many registration requests from this IP, please try again after 15 minutes.',
       },
     });
   },

@@ -1,0 +1,268 @@
+{
+  "stage": "Stage 1 - ml/ service only",
+  "generated_at": "2026-12-24T07:43:07.206917+00:00",
+  "alpha": 0.05,
+  "model_version": "triage-v1",
+  "eta_model_version": "eta-v1",
+  "status": "PASS",
+  "checks": {
+    "split_conformal_coverage_ge_95": true,
+    "critical_coverage_ge_90": true,
+    "zero_critical_under_triage": true,
+    "nlp_parity_en_te_hi": true,
+    "legacy_triage_backward_compatible": true
+  },
+  "triage_holdout": {
+    "split": "20% held-out calibration split (stratified, random_state=42)",
+    "metrics": {
+      "accuracy": 0.6825,
+      "macro_precision": 0.6971968399010089,
+      "macro_recall": 0.7032314769938532,
+      "macro_f1": 0.6992076528227806,
+      "confusion_matrix": [
+        [
+          69,
+          8,
+          0,
+          0
+        ],
+        [
+          7,
+          72,
+          1,
+          25
+        ],
+        [
+          0,
+          3,
+          76,
+          22
+        ],
+        [
+          2,
+          34,
+          25,
+          56
+        ]
+      ],
+      "classes": [
+        "CRITICAL",
+        "HIGH",
+        "LOW",
+        "MODERATE"
+      ]
+    },
+    "conformal": {
+      "method": "adaptive prediction sets (APS)",
+      "quantile": 0.97,
+      "overall_coverage": 0.9575,
+      "critical_coverage": 0.961039,
+      "n_calibration": 400
+    },
+    "safety_floor": {
+      "critical_rows_in_calibration_split": 260,
+      "critical_rows_checked_with_full_pipeline": 260,
+      "skipped_invalid_rows": 1,
+      "critical_under_triage": 0,
+      "zero_critical_under_triage": true
+    }
+  },
+  "cv_hazard_detection": {
+    "n_splits": 5,
+    "random_state": 42,
+    "accuracy": 0.6545,
+    "macro_precision": 0.6702856047427211,
+    "macro_recall": 0.6709755258701602,
+    "macro_f1": 0.6705003249142402,
+    "confusion_matrix": [
+      [
+        322,
+        63,
+        0,
+        1
+      ],
+      [
+        57,
+        323,
+        15,
+        131
+      ],
+      [
+        1,
+        11,
+        365,
+        128
+      ],
+      [
+        1,
+        147,
+        136,
+        299
+      ]
+    ],
+    "classes": [
+      "CRITICAL",
+      "HIGH",
+      "LOW",
+      "MODERATE"
+    ],
+    "critical_precision": 0.8451443569553806,
+    "critical_recall": 0.8341968911917098,
+    "critical_f1": 0.8396349413298566,
+    "true_critical": 386,
+    "predicted_critical": 381,
+    "false_negatives": 64,
+    "false_positives": 59
+  },
+  "eta_conformal": {
+    "method": "absolute residual",
+    "quantile": 27.000311,
+    "coverage_on_calibration_split": 0.9525,
+    "n_calibration": 400
+  },
+  "voice_nlp_parity": {
+    "pass": true,
+    "scenarios": {
+      "critical": {
+        "pass": true,
+        "reference_language": "en",
+        "languages": {
+          "en": {
+            "transcript": "Chest pain, active bleeding, unconscious, breathing difficulty, road accident. BP 80/50, SpO2 86%, pulse 130.",
+            "detected_symptoms": [
+              "bleeding",
+              "chest_pain",
+              "breathing_difficulty",
+              "unconscious",
+              "accident"
+            ],
+            "negated_symptoms": [],
+            "vitals": {
+              "systolic_bp": 80,
+              "diastolic_bp": 50,
+              "blood_pressure": "80/50",
+              "spo2": 86,
+              "heart_rate": 130
+            },
+            "als_recommended": true,
+            "scene_urgency": 4
+          },
+          "te": {
+            "transcript": "Chati noppi, raktham, spruha tapindi, upiri aadatledu, sadak hadsa. BP 80/50, SpO2 86%, pulse 130.",
+            "detected_symptoms": [
+              "bleeding",
+              "chest_pain",
+              "breathing_difficulty",
+              "unconscious",
+              "accident"
+            ],
+            "negated_symptoms": [],
+            "vitals": {
+              "systolic_bp": 80,
+              "diastolic_bp": 50,
+              "blood_pressure": "80/50",
+              "spo2": 86,
+              "heart_rate": 130
+            },
+            "als_recommended": true,
+            "scene_urgency": 4
+          },
+          "hi": {
+            "transcript": "Seene mein dard, khoon, behosh, saans nahi, sadak hadsa. BP 80/50, SpO2 86%, pulse 130.",
+            "detected_symptoms": [
+              "bleeding",
+              "chest_pain",
+              "breathing_difficulty",
+              "unconscious",
+              "accident"
+            ],
+            "negated_symptoms": [],
+            "vitals": {
+              "systolic_bp": 80,
+              "diastolic_bp": 50,
+              "blood_pressure": "80/50",
+              "spo2": 86,
+              "heart_rate": 130
+            },
+            "als_recommended": true,
+            "scene_urgency": 4
+          }
+        }
+      },
+      "stable": {
+        "pass": true,
+        "reference_language": "en",
+        "languages": {
+          "en": {
+            "transcript": "No bleeding, no chest pain, BP 120/80, SpO2 98%, pulse 80.",
+            "detected_symptoms": [],
+            "negated_symptoms": [
+              "bleeding",
+              "chest_pain"
+            ],
+            "vitals": {
+              "systolic_bp": 120,
+              "diastolic_bp": 80,
+              "blood_pressure": "120/80",
+              "spo2": 98,
+              "heart_rate": 80
+            },
+            "als_recommended": false,
+            "scene_urgency": 0
+          },
+          "te": {
+            "transcript": "Raktham ledu, chati noppi ledu, BP 120/80, SpO2 98%, pulse 80.",
+            "detected_symptoms": [],
+            "negated_symptoms": [
+              "bleeding",
+              "chest_pain"
+            ],
+            "vitals": {
+              "systolic_bp": 120,
+              "diastolic_bp": 80,
+              "blood_pressure": "120/80",
+              "spo2": 98,
+              "heart_rate": 80
+            },
+            "als_recommended": false,
+            "scene_urgency": 0
+          },
+          "hi": {
+            "transcript": "Khoon nahi, seene mein dard nahi, BP 120/80, SpO2 98%, pulse 80.",
+            "detected_symptoms": [],
+            "negated_symptoms": [
+              "bleeding",
+              "chest_pain"
+            ],
+            "vitals": {
+              "systolic_bp": 120,
+              "diastolic_bp": 80,
+              "blood_pressure": "120/80",
+              "spo2": 98,
+              "heart_rate": 80
+            },
+            "als_recommended": false,
+            "scene_urgency": 0
+          }
+        }
+      }
+    }
+  },
+  "backward_compatibility": {
+    "legacy_payload_prediction": "CRITICAL",
+    "legacy_safety_escalation": true,
+    "passed": true
+  },
+  "notes": [
+    "The triage model is trained on synthetic data and is not clinically validated.",
+    "Conformal coverage guarantees are marginal and assume exchangeability.",
+    "The Safety Floor is deterministic and overrides model downgrades."
+  ],
+  "real_data_provenance": {
+    "uci_heart_cleveland_records": 303,
+    "south_india_osrm_routes_sampled": 60,
+    "osrm_source": "https://router.project-osrm.org/route/v1/driving",
+    "osm_pbf_source": "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf",
+    "updated_at": "2026-12-24T12:15:08.502319+00:00"
+  }
+}

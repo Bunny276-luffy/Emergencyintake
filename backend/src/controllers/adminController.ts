@@ -64,54 +64,86 @@ export const getAdminSystemHealth = async (req: Request, res: Response): Promise
 };
 
 export const getSystemStats = async (req: Request, res: Response): Promise<void> => {
-  const incidents = await incidentRepository.findAll();
-  const ambulances = await ambulanceRepository.findAll();
-  const hospitals = await hospitalRepository.findAll();
-  const errors = await systemErrorService.getSystemErrors({ resolved: false });
-
-  const activeIncidents = incidents.filter(
-    (i) => !['HANDOFF_COMPLETED', 'CANCELLED'].includes(i.status)
-  ).length;
-
-  const availableAmbulances = ambulances.filter((a) => a.status === 'AVAILABLE').length;
-
-  const totalEmergencyBeds = hospitals.reduce(
-    (acc, h) => acc + h.capacity.availableEmergencyBeds,
-    0
-  );
-
-  const totalICUBeds = hospitals.reduce((acc, h) => acc + h.capacity.availableICUBeds, 0);
+  const [
+    totalIncidents,
+    activeIncidents,
+    totalAmbulances,
+    availableAmbulances,
+    totalHospitals,
+    bedAgg,
+    errors,
+  ] = await Promise.all([
+    prisma.emergencyIncident.count(),
+    prisma.emergencyIncident.count({ where: { status: { notIn: ['HANDOFF_COMPLETED', 'CANCELLED'] } } }),
+    prisma.ambulance.count(),
+    prisma.ambulance.count({ where: { status: 'AVAILABLE' } }),
+    prisma.hospital.count(),
+    prisma.hospital.aggregate({ _sum: { availableEmergencyBeds: true, availableICUBeds: true } }),
+    systemErrorService.getSystemErrors({ resolved: false }),
+  ]);
 
   res.status(HttpStatus.OK).json({
     success: true,
     data: {
-      totalIncidents: incidents.length,
+      totalIncidents,
       activeIncidents,
-      totalAmbulances: ambulances.length,
+      totalAmbulances,
       availableAmbulances,
-      totalHospitals: hospitals.length,
-      availableEmergencyBeds: totalEmergencyBeds,
-      availableICUBeds: totalICUBeds,
+      totalHospitals,
+      availableEmergencyBeds: bedAgg._sum.availableEmergencyBeds ?? 0,
+      availableICUBeds: bedAgg._sum.availableICUBeds ?? 0,
       unresolvedSystemErrors: errors.length,
     },
   });
 };
 
 export const getFleetStatus = async (req: Request, res: Response): Promise<void> => {
-  const ambulances = await ambulanceRepository.findAll();
+  const records = await prisma.ambulance.findMany({
+    take: 100,
+    orderBy: [{ status: 'asc' }, { id: 'asc' }],
+  });
+  const total = await prisma.ambulance.count();
   res.status(HttpStatus.OK).json({
     success: true,
-    data: ambulances,
-    total: ambulances.length,
+    data: records.map((r) => ({
+      id: r.id,
+      vehicleNumber: r.vehicleNumber,
+      driverName: r.driverName,
+      driverPhone: r.driverPhone,
+      status: r.status,
+      fleetTier: r.fleetTier,
+      currentLocation: r.latitude !== null && r.longitude !== null ? { latitude: r.latitude, longitude: r.longitude } : undefined,
+      lastUpdated: r.lastUpdated.toISOString(),
+    })),
+    total,
   });
 };
 
 export const getHospitalsOverview = async (req: Request, res: Response): Promise<void> => {
-  const hospitals = await hospitalRepository.findAll();
+  const records = await prisma.hospital.findMany({
+    take: 100,
+    orderBy: [{ traumaCenterLevel: 'asc' }, { name: 'asc' }],
+  });
+  const total = await prisma.hospital.count();
   res.status(HttpStatus.OK).json({
     success: true,
-    data: hospitals,
-    total: hospitals.length,
+    data: records.map((r) => ({
+      id: r.id,
+      name: r.name,
+      location: { latitude: r.latitude, longitude: r.longitude, address: r.address || undefined },
+      contactNumber: r.contactNumber,
+      capacity: {
+        totalBeds: r.totalBeds,
+        availableICUBeds: r.availableICUBeds,
+        availableEmergencyBeds: r.availableEmergencyBeds,
+        availableVentilators: r.availableVentilators,
+        traumaCenterLevel: r.traumaCenterLevel,
+        acceptingPatients: r.acceptingPatients,
+      },
+      specialties: r.specialties || [],
+      lastCapacityUpdate: r.lastCapacityUpdate.toISOString(),
+    })),
+    total,
   });
 };
 
@@ -121,6 +153,9 @@ export const listUsers = async (req: Request, res: Response): Promise<void> => {
       id: true,
       username: true,
       role: true,
+      fullName: true,
+      email: true,
+      phone: true,
       isActive: true,
       createdAt: true,
       ambulanceId: true,

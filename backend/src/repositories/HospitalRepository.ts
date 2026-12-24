@@ -148,36 +148,40 @@ export class HospitalRepository implements IHospitalRepository {
   }
 
   /**
-   * PostGIS spatial query: Finds nearest accepting hospitals within distance radius.
+   * PostGIS GIST-indexed spatial KNN query: Finds nearest accepting hospitals within radius
+   * without scanning the entire statewide hospitals table into Node.js memory.
    */
   public async findNearestAcceptingHospitalsSpatial(
     latitude: number,
     longitude: number,
-    radiusMeters = 50000
+    radiusMeters = 50000,
+    limit = 60
   ): Promise<Array<{ hospitalId: string; distanceMeters: number }>> {
     if (dbService.isDbConnected()) {
       try {
         const results = await prisma.$queryRaw<
           Array<{ id: string; distance_meters: number }>
         >`
-          SELECT id, 
+          SELECT id,
                  ST_DistanceSphere(
-                   ST_MakePoint(longitude, latitude), 
-                   ST_MakePoint(${longitude}, ${latitude})
+                   geom,
+                   ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)
                  ) AS distance_meters
           FROM hospitals
           WHERE "acceptingPatients" = true
+            AND geom IS NOT NULL
             AND ST_DWithin(
-              ST_MakePoint(longitude, latitude)::geography,
-              ST_MakePoint(${longitude}, ${latitude})::geography,
+              geom::geography,
+              ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
               ${radiusMeters}
             )
-          ORDER BY distance_meters ASC;
+          ORDER BY geom <-> ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)
+          LIMIT ${limit};
         `;
 
         return results.map((r) => ({
           hospitalId: r.id,
-          distanceMeters: r.distance_meters,
+          distanceMeters: Number(r.distance_meters),
         }));
       } catch {
         // Fallback
@@ -186,7 +190,46 @@ export class HospitalRepository implements IHospitalRepository {
 
     return Array.from(this.fallbackStore.values())
       .filter((h) => h.capacity.acceptingPatients)
-      .map((h) => ({ hospitalId: h.id, distanceMeters: 5000 }));
+      .map((h) => ({ hospitalId: h.id, distanceMeters: 5000 }))
+      .slice(0, limit);
+  }
+
+  public async findManyByIds(ids: string[]): Promise<Hospital[]> {
+    if (ids.length === 0) return [];
+    if (dbService.isDbConnected()) {
+      try {
+        const records = await prisma.hospital.findMany({ where: { id: { in: ids } } });
+        return records.map((r) => this.mapToDomain(r));
+      } catch {
+        // Fallback
+      }
+    }
+    return ids.map((id) => this.fallbackStore.get(id)).filter(Boolean) as Hospital[];
+  }
+
+  public async searchByName(query: string, limit = 8): Promise<Hospital[]> {
+    if (!query.trim()) return [];
+    if (dbService.isDbConnected()) {
+      try {
+        const records = await prisma.hospital.findMany({
+          where: {
+            acceptingPatients: true,
+            OR: [
+              { name: { contains: query, mode: 'insensitive' } },
+              { address: { contains: query, mode: 'insensitive' } },
+            ],
+          },
+          take: limit,
+        });
+        return records.map((r) => this.mapToDomain(r));
+      } catch {
+        // Fallback
+      }
+    }
+    const q = query.toLowerCase();
+    return Array.from(this.fallbackStore.values())
+      .filter((h) => h.name.toLowerCase().includes(q) || (h.location.address || '').toLowerCase().includes(q))
+      .slice(0, limit);
   }
 
   private mapToDomain(record: any): Hospital {

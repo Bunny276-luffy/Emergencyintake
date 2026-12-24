@@ -25,6 +25,7 @@ export const AmbulanceDriverApp: React.FC = () => {
   const [lngInput, setLngInput] = useState('');
 
   const [liveGpsEnabled, setLiveGpsEnabled] = useState(false);
+  const [corridorAlert, setCorridorAlert] = useState<string | null>(null);
   const watchIdRef = React.useRef<number | null>(null);
 
   // Remove searchParams sync
@@ -76,14 +77,31 @@ export const AmbulanceDriverApp: React.FC = () => {
       }
     };
 
+    const handleCorridorAlert = (data: any) => {
+      if (!data?.ambulanceId || data.ambulanceId === ambulanceId) {
+        setCorridorAlert('800m Green-Corridor pre-alert triggered for upcoming junction(s).');
+      }
+    };
+
+    const handleAlertDispatched = (data: any) => {
+      if (!data?.ambulanceId || data.ambulanceId === ambulanceId) {
+        setCorridorAlert(data?.message || 'New 108 dispatch alert received.');
+        fetchDriverState();
+      }
+    };
+
     socketService.on('AMBULANCE_ASSIGNED', handleAssigned);
+    socketService.on('AMBULANCE_ALERT_DISPATCHED', handleAlertDispatched);
     socketService.on('HOSPITAL_REROUTED', handleRerouted);
     socketService.on('AUTOMATIC_DISPATCH_EXECUTED', handleAutoDispatched);
+    socketService.on('green_corridor_alert', handleCorridorAlert);
 
     return () => {
       socketService.off('AMBULANCE_ASSIGNED', handleAssigned);
+      socketService.off('AMBULANCE_ALERT_DISPATCHED', handleAlertDispatched);
       socketService.off('HOSPITAL_REROUTED', handleRerouted);
       socketService.off('AUTOMATIC_DISPATCH_EXECUTED', handleAutoDispatched);
+      socketService.off('green_corridor_alert', handleCorridorAlert);
       socketService.leaveRoom(`ambulance-room:${ambulanceId}`);
     };
   }, [ambulanceId]);
@@ -252,19 +270,21 @@ export const AmbulanceDriverApp: React.FC = () => {
 
   return (
     <div className="app-view" style={{ padding: '1.5rem 1rem' }}>
-      <div className="app-title-bar">
+      <div className="app-title-bar" style={{ marginBottom: '1rem', paddingBottom: '0.875rem' }}>
         <div className="app-title-info">
-          <h1>
-            <Truck style={{ color: 'var(--accent-blue)' }} size={28} /> Ambulance Driver Mobile Console
+          <h1 style={{ fontSize: '1.35rem' }}>
+            <Truck style={{ color: 'var(--accent-blue)' }} size={22} /> Ambulance Driver Console
           </h1>
-          <p>Touch-optimized vehicle navigation & operational handoff workflow</p>
+          <p style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+            5-Step Lifecycle · Haversine Route Telemetry · Isolated Unit Room
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-          <span className="badge badge-blue" style={{ fontSize: '0.9rem', padding: '0.45rem 0.75rem' }}>
-            ID: {ambulanceId}
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+          <span className="badge badge-blue" style={{ fontSize: '0.78rem', padding: '0.35rem 0.65rem', fontFamily: 'var(--font-mono)' }}>
+            {ambulanceId}
           </span>
-          <button className="btn btn-secondary" onClick={fetchDriverState} disabled={loading}>
-            <RefreshCw size={16} className={loading ? 'spin' : ''} /> Sync State
+          <button className="btn btn-secondary" onClick={fetchDriverState} disabled={loading} style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} /> Sync
           </button>
         </div>
       </div>
@@ -277,6 +297,29 @@ export const AmbulanceDriverApp: React.FC = () => {
               <strong>Action Error:</strong> {error}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 800m Green-Corridor Pre-Alert Banner */}
+      {(corridorAlert || (incident && (incident.status === 'DISPATCHED' || incident.status === 'TRANSPORTING'))) && (
+        <div
+          className="card"
+          style={{
+            marginBottom: '1rem',
+            padding: '0.65rem 1rem',
+            borderColor: 'rgba(16, 185, 129, 0.45)',
+            backgroundColor: 'var(--accent-green-bg)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            fontSize: '0.8rem',
+            fontFamily: 'var(--font-mono)',
+            color: '#6EE7B7',
+          }}
+        >
+          <span>GREEN CORRIDOR (800m LOOKAHEAD): {corridorAlert || 'Junction pre-alert armed along active route polyline'}</span>
+          <span className="badge badge-green">ARMED</span>
         </div>
       )}
 
@@ -390,7 +433,7 @@ export const AmbulanceDriverApp: React.FC = () => {
               style={{ fontWeight: '700', justifyContent: 'flex-start', paddingLeft: '1.25rem' }}
             >
               <CheckCircle size={20} color={step1Done ? 'var(--accent-green)' : 'currentColor'} />
-              {step1Done ? '✓ 1. Assignment Acknowledged' : '1. Acknowledge Assignment'}
+              {step1Done ? '1. Assignment Acknowledged (Done)' : '1. Acknowledge Assignment'}
             </button>
 
             {/* Step 2 */}
@@ -401,7 +444,7 @@ export const AmbulanceDriverApp: React.FC = () => {
               style={{ fontWeight: '700', justifyContent: 'flex-start', paddingLeft: '1.25rem' }}
             >
               <MapPin size={20} color={step2Done ? 'var(--accent-green)' : 'var(--accent-amber)'} />
-              {step2Done ? '✓ 2. Arrived at Scene' : '2. Arrived at Scene'}
+              {step2Done ? '2. Arrived at Scene (Done)' : '2. Arrived at Scene'}
             </button>
 
             {/* Step 3 */}
@@ -412,7 +455,7 @@ export const AmbulanceDriverApp: React.FC = () => {
               style={{ fontWeight: '700', justifyContent: 'flex-start', paddingLeft: '1.25rem' }}
             >
               <Navigation size={20} color={step3Done ? 'var(--accent-green)' : 'var(--accent-blue)'} />
-              {step3Done ? '✓ 3. Departed with Patient' : '3. Depart with Patient'}
+              {step3Done ? '3. Departed with Patient (Done)' : '3. Depart with Patient'}
             </button>
 
             {/* Step 4 */}
@@ -423,7 +466,7 @@ export const AmbulanceDriverApp: React.FC = () => {
               style={{ fontWeight: '700', justifyContent: 'flex-start', paddingLeft: '1.25rem' }}
             >
               <Clock size={20} color={step4Done ? 'var(--accent-green)' : 'var(--accent-purple)'} />
-              {step4Done ? '✓ 4. Arrived at Hospital' : '4. Arrived at Hospital'}
+              {step4Done ? '4. Arrived at Hospital (Done)' : '4. Arrived at Hospital'}
             </button>
 
             {/* Step 5 */}
@@ -434,7 +477,7 @@ export const AmbulanceDriverApp: React.FC = () => {
               style={{ fontWeight: '700', justifyContent: 'flex-start', paddingLeft: '1.25rem' }}
             >
               <CheckCircle size={20} color={step5Done ? 'var(--accent-green)' : 'currentColor'} />
-              {step5Done ? '✓ 5. Hospital Handoff Completed' : '5. Complete Hospital Handoff'}
+              {step5Done ? '5. Hospital Handoff Completed' : '5. Complete Hospital Handoff'}
             </button>
           </div>
 

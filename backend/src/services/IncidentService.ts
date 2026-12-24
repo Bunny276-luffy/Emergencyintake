@@ -10,6 +10,7 @@ import { autoDispatchService } from './AutoDispatchService';
 import { logger } from '../utils/logger';
 
 export interface CreatePublicSOSInput extends CreateIncidentDTO {
+  citizenUserId?: string;
   patientInfo?: {
     name?: string;
     age?: number;
@@ -110,6 +111,7 @@ export class IncidentService {
         location: dto.location,
         description: dto.description,
         reporterContact: dto.reporterContact,
+        citizenUserId: dto.citizenUserId,
         status: 'REPORTED',
         priority: 'HIGH',
         idempotencyKey: dto.idempotencyKey
